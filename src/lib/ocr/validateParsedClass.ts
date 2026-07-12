@@ -18,7 +18,8 @@
 
 import type { ParsedClassInformation } from "./parseOcrResult";
 
-const TIME_FORMAT_RE = /^\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?$/;
+// After normalization, stored times are always HH:mm (24-hour, zero-padded).
+const TIME_FORMAT_RE = /^\d{2}:\d{2}$/;
 
 function parseMinutes(t: string): number | null {
   // Handles 14:00, 09:00, 9:30 AM, 2:00 PM

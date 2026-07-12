@@ -87,11 +87,15 @@ export const SCORING_WEIGHTS = {
   },
   venue: {
     positive: {
-      afterHeaderSeparator: 0.75,
+      afterHeaderSeparator: 0.60,
       shortVenueCode: 0.20,
       sourceIsHeader: 0.05,
       venueKeyword: 0.50,
       buildingOrRoomStructure: 0.25,
+      /** Bonus for a separate-line venue with a venue keyword */
+      separateLineWithKeyword: 0.30,
+      /** Bonus when the candidate has multiple distinct alphabetic words */
+      multipleAlphaWords: 0.15,
     },
     negative: {
       isTimeRange: 1.00,
@@ -99,6 +103,8 @@ export const SCORING_WEIGHTS = {
       completeClassTypeLine: 0.80,
       isCourseCode: 1.00,
       isCourseTitle: 0.80,
+      /** Penalise a header-suffix that is a single alphabetic character (e.g. "H") */
+      singleCharHeaderSuffix: 0.45,
     },
   },
 } as const;
@@ -408,12 +414,20 @@ function scoreVenue(
     neg += SCORING_WEIGHTS.venue.negative.isTimeRange;
     reasons.push("NEGATIVE: value is a time range or complete course header");
   } else {
+    const isSingleAlphaChar = /^[A-Za-z]$/.test(candidate.value.trim());
+
     // Positive: after header separator — strongest signal
     if (candidate.sourcePart === "header-after-separator") {
       pos += SCORING_WEIGHTS.venue.positive.afterHeaderSeparator;
       reasons.push("POSITIVE: appears after course header separator");
       pos += SCORING_WEIGHTS.venue.positive.sourceIsHeader;
       reasons.push("POSITIVE: extracted from course header line");
+
+      // Negative: single alphabetic character in header suffix (e.g. "H") — very weak venue
+      if (isSingleAlphaChar) {
+        neg += SCORING_WEIGHTS.venue.negative.singleCharHeaderSuffix;
+        reasons.push("NEGATIVE: single-character header suffix is too ambiguous to be a venue");
+      }
     }
 
     // Positive: short venue code
@@ -426,6 +440,19 @@ function scoreVenue(
     if (containsVenueKeyword(candidate.value)) {
       pos += SCORING_WEIGHTS.venue.positive.venueKeyword;
       reasons.push("POSITIVE: contains venue keyword");
+
+      // Extra bonus when the keyword appears on a dedicated venue line (not header suffix)
+      if (candidate.sourcePart === "complete-line") {
+        pos += SCORING_WEIGHTS.venue.positive.separateLineWithKeyword;
+        reasons.push("POSITIVE: venue keyword on a separate standalone line");
+      }
+    }
+
+    // Positive: multiple distinct alphabetic words (e.g. "Lingnan Stadium", "Lau Ming Wai")
+    const alphaWords = candidate.value.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w));
+    if (alphaWords.length >= 2) {
+      pos += SCORING_WEIGHTS.venue.positive.multipleAlphaWords;
+      reasons.push(`POSITIVE: ${alphaWords.length} alphabetic words (likely proper venue name)`);
     }
 
     // Positive: building/room structure (multi-word with number)

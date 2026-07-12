@@ -184,7 +184,9 @@ export const SHORT_VENUE_PATTERNS: RegExp[] = [
  */
 const VENUE_KEYWORDS = [
   "ROOM",
+  "RM",
   "LAB",
+  "LABORATORY",
   "LECTURE",
   "THEATRE",
   "THEATER",
@@ -193,6 +195,17 @@ const VENUE_KEYWORDS = [
   "BLDG",
   "PARK",
   "ACADEMIC",
+  "STADIUM",
+  "GYMNASIUM",
+  "GYM",
+  "COURT",
+  "AUDITORIUM",
+  "CAMPUS",
+  "LIBRARY",
+  "CENTRE",
+  "CENTER",
+  "COMPLEX",
+  "SPORTS",
 ];
 
 const VENUE_KEYWORD_RE = new RegExp(

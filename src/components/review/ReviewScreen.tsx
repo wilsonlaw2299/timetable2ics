@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ClassColorToolbar } from "./ClassColorToolbar";
 import { GridPaintingArea } from "./GridPaintingArea";
 import { ClassCards } from "./ClassCards";
-import { WeekdayMappingSection } from "./WeekdayMappingSection";
 import { useGridPainting } from "@/src/hooks/useGridPainting";
 import { useClassGroups } from "@/src/hooks/useClassGroups";
 import { useClassOcr } from "@/src/hooks/useClassOcr";
@@ -62,14 +61,9 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
   // Use the image objectUrl as a stable identity key that changes only when
   // the uploaded image changes.
   const {
-    mappings: weekdayMappings,
     mappingByColumn: weekdayMappingByColumn,
     setWeekday,
     applyOcrMappings,
-    resetToOcr,
-    applyMondayFirstFallback,
-    liveAnnouncement,
-    clearLiveAnnouncement,
   } = useWeekdayMappings(image.objectUrl);
 
   // Determine the set of unique schedule column indexes from the grid cells.
@@ -230,19 +224,7 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
             onDoubleClick={onDoubleClick}
           />
 
-          {/* 3. Weekday mapping */}
-          {weekdayMappings.length > 0 && (
-            <WeekdayMappingSection
-              mappings={weekdayMappings}
-              liveAnnouncement={liveAnnouncement}
-              onWeekdayChange={setWeekday}
-              onReset={resetToOcr}
-              onMondayFallback={applyMondayFirstFallback}
-              onClearAnnouncement={clearLiveAnnouncement}
-            />
-          )}
-
-          {/* 4. Color-matched class cards with OCR */}
+          {/* 3. Color-matched class cards with OCR */}
           <div className="flex flex-col gap-4">
             <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100">
               Detected Classes

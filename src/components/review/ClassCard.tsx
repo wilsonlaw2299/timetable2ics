@@ -4,6 +4,7 @@ import { getColor } from "@/src/lib/timetable/classColors";
 import { ORDERED_WEEKDAYS } from "@/src/types";
 import type { ClassGroup, ClassRecord, WeekdayName } from "@/src/types";
 import type { ParsedClassInformation } from "@/src/lib/ocr/parseOcrResult";
+import type { ScoredCandidate } from "@/src/lib/ocr/scoreFieldCandidates";
 
 interface ClassCardProps {
   record: ClassRecord;
@@ -145,17 +146,23 @@ export function ClassCard({
             value={record.startTime.value}
             dirty={record.startTime.dirty}
             onChange={(v) => onFieldChange(record.id, "startTime", v)}
+            inputType="time"
           />
           <EditableField
             label="End Time"
             value={record.endTime.value}
             dirty={record.endTime.dirty}
             onChange={(v) => onFieldChange(record.id, "endTime", v)}
+            inputType="time"
           />
-          <EditableField
-            label="Venue"
+          <VenueField
             value={record.venue.value}
             dirty={record.venue.dirty}
+            venueCandidates={
+              record.ocrDiagnostics?.allCandidates
+                .filter((c) => c.field === "venue" && c.finalScore >= 0.5)
+                .sort((a, b) => b.finalScore - a.finalScore) ?? []
+            }
             onChange={(v) => onFieldChange(record.id, "venue", v)}
             className="sm:col-span-2"
           />
@@ -201,12 +208,14 @@ function EditableField({
   dirty,
   onChange,
   className = "",
+  inputType = "text",
 }: {
   label: string;
   value: string;
   dirty: boolean;
   onChange: (v: string) => void;
   className?: string;
+  inputType?: "text" | "time";
 }) {
   return (
     <div className={`flex flex-col gap-0.5 ${className}`}>
@@ -217,12 +226,81 @@ function EditableField({
         )}
       </label>
       <input
-        type="text"
+        type={inputType}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-        placeholder={`Enter ${label.toLowerCase()}…`}
+        placeholder={inputType === "text" ? `Enter ${label.toLowerCase()}…` : undefined}
       />
+    </div>
+  );
+}
+
+/**
+ * Venue field with an optional candidate drop-down.
+ * Shows a text input for manual entry alongside a `<select>` populated with
+ * OCR venue candidates that scored ≥ 0.50.
+ */
+function VenueField({
+  value,
+  dirty,
+  venueCandidates,
+  onChange,
+  className = "",
+}: {
+  value: string;
+  dirty: boolean;
+  venueCandidates: ScoredCandidate[];
+  onChange: (v: string) => void;
+  className?: string;
+}) {
+  const SENTINEL_KEEP = "__keep__";
+  const SENTINEL_CLEAR = "__clear__";
+
+  const hasCandidates = venueCandidates.length > 0;
+
+  return (
+    <div className={`flex flex-col gap-0.5 ${className}`}>
+      <label className="text-xs font-medium text-gray-500 dark:text-gray-400 flex items-center gap-1">
+        Venue
+        {dirty && (
+          <span
+            className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500"
+            title="Manually edited"
+            aria-label="manually edited"
+          />
+        )}
+      </label>
+      <div className="flex gap-1.5">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="flex-1 min-w-0 text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          placeholder="Enter venue…"
+        />
+        {hasCandidates && (
+          <select
+            aria-label="Venue suggestions from OCR"
+            value={SENTINEL_KEEP}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === SENTINEL_KEEP) return;
+              if (v === SENTINEL_CLEAR) { onChange(""); return; }
+              onChange(v);
+            }}
+            className="text-sm px-1.5 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            <option value={SENTINEL_KEEP}>Suggestions…</option>
+            {venueCandidates.map((c) => (
+              <option key={`${c.value}-${c.sourcePart}`} value={c.value}>
+                {c.value} ({Math.round(c.finalScore * 100)}%)
+              </option>
+            ))}
+            <option value={SENTINEL_CLEAR}>Clear venue</option>
+          </select>
+        )}
+      </div>
     </div>
   );
 }

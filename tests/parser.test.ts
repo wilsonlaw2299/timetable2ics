@@ -195,8 +195,8 @@ describe("parseOcrResultFull — Test 2", () => {
   it("courseCode = ENGG 2020", () => expect(result.courseCode.value).toBe("ENGG 2020"));
   it("courseTitle is empty", () => expect(result.courseTitle.value).toBe(""));
   it("classType = Interactive Tutorial", () => expect(result.classType.value).toBe("Interactive Tutorial"));
-  it("startTime = 11:30 AM", () => expect(result.startTime.value).toBe("11:30 AM"));
-  it("endTime = 12:15 PM", () => expect(result.endTime.value).toBe("12:15 PM"));
+  it("startTime = 11:30 (normalized from 11:30 AM)", () => expect(result.startTime.value).toBe("11:30"));
+  it("endTime = 12:15 (normalized from 12:15 PM)", () => expect(result.endTime.value).toBe("12:15"));
   it("venue = LT7", () => expect(result.venue.value).toBe("LT7"));
 });
 
@@ -330,8 +330,8 @@ describe("wrapped OCR time ranges", () => {
     expect(result.courseCode.value).toBe("PHED 1027");
     expect(result.courseTitle.value).toBe("");
     expect(result.classType.value).toBe("Lecture");
-    expect(result.startTime.value).toBe("9:30AM");
-    expect(result.endTime.value).toBe("11:15AM");
+    expect(result.startTime.value).toBe("09:30");
+    expect(result.endTime.value).toBe("11:15");
     expect(result.venue.value).toBe("Lingnan Stadium");
   });
 
@@ -349,8 +349,8 @@ describe("wrapped OCR time ranges", () => {
     expect(result.courseCode.value).toBe("PHED 1027");
     expect(result.courseTitle.value).toBe("");
     expect(result.classType.value).toBe("Lecture");
-    expect(result.startTime.value).toBe("9:30AM");
-    expect(result.endTime.value).toBe("11:15AM");
+    expect(result.startTime.value).toBe("09:30");
+    expect(result.endTime.value).toBe("11:15");
     expect(result.venue.value).toBe("Lingnan Stadium");
   });
 
@@ -382,8 +382,8 @@ describe("wrapped OCR time ranges", () => {
       ].join("\n")
     );
 
-    expect(result.startTime.value).toBe("9:30 AM");
-    expect(result.endTime.value).toBe("11:15 AM");
+    expect(result.startTime.value).toBe("09:30");
+    expect(result.endTime.value).toBe("11:15");
     expect(result.venue.value).toBe("R301");
   });
 
@@ -562,12 +562,12 @@ describe("PHED 1027 wrapped OCR regression", () => {
     expect(result.classType.value).toBe("Lecture");
   });
 
-  it("reconstructs 9:30AM as the start time", () => {
-    expect(result.startTime.value).toBe("9:30AM");
+  it("reconstructs start time normalized to HH:mm", () => {
+    expect(result.startTime.value).toBe("09:30");
   });
 
-  it("reconstructs 11:15AM as the end time", () => {
-    expect(result.endTime.value).toBe("11:15AM");
+  it("reconstructs end time normalized to HH:mm", () => {
+    expect(result.endTime.value).toBe("11:15");
   });
 
   it("selects Lingnan Stadium as the venue", () => {
@@ -684,8 +684,8 @@ describe("legacy parseOcrResult handles wrapped PHED example", () => {
     expect(result.courseCode.value).toBe("PHED 1027");
     expect(result.courseTitle.value).toBe("");
     expect(result.classType.value).toBe("Lecture");
-    expect(result.startTime.value).toBe("9:30AM");
-    expect(result.endTime.value).toBe("11:15AM");
+    expect(result.startTime.value).toBe("09:30");
+    expect(result.endTime.value).toBe("11:15");
     expect(result.venue.value).toBe("Lingnan Stadium");
   });
 
