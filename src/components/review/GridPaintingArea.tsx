@@ -68,7 +68,8 @@ export function GridPaintingArea({
     return () => window.removeEventListener("pointerup", handler);
   }, [onPointerUp]);
 
-  const paintableCells = cells.filter((c) => c.weekdayColumnIndex >= 0);
+  // All cells are paintable — including the header row and time-label column.
+  const paintableCells = cells;
 
   return (
     <div className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 select-none">

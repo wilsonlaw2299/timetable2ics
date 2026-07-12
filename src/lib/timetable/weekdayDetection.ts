@@ -8,6 +8,7 @@
  *   detectWeekdayColumns     — find weekday labels in positioned OCR words
  *   applyMondayFallback      — sequential Monday-first mapping when auto-detect fails
  *   validateWeekdayMappings  — sanity-check a mapping list; add warnings
+ *   remapWeekdaysFromAnchor  — re-sequence mappings around a user-chosen anchor
  */
 
 import type {
@@ -15,20 +16,16 @@ import type {
   OcrWord,
   WeekdayColumnMapping,
   WeekdayName,
-} from "@/src/types";
+} from "../../types";
+import { ORDERED_WEEKDAYS } from "../../types";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-/** All supported weekday names in calendar order */
-const WEEKDAY_ORDER: WeekdayName[] = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
+/**
+ * Re-export so callers can import from this module without reaching into types.
+ * @deprecated Prefer importing ORDERED_WEEKDAYS directly from "@/src/types".
+ */
+export { ORDERED_WEEKDAYS };
 
 /**
  * Map from lowercase label strings (including abbreviations and date-suffixed
@@ -100,7 +97,7 @@ export function detectWeekdayColumns(
   if (words.length === 0 || columnBoundaries.length === 0) return [];
 
   // columnIndex → best candidate so far
-  const best = new Map<number, { weekday: WeekdayName; confidence: number }>();
+  const best = new Map<number, { weekday: WeekdayName; confidence: number; sourceText: string }>();
 
   for (const word of words) {
     // Normalise: lowercase, strip trailing digits/punctuation (for "Mon 12")
@@ -119,17 +116,18 @@ export function detectWeekdayColumns(
       : 0.5;
 
     if (!prev || conf > prev.confidence) {
-      best.set(col.columnIndex, { weekday, confidence: conf });
+      best.set(col.columnIndex, { weekday, confidence: conf, sourceText: word.text });
     }
   }
 
   return Array.from(best.entries())
     .sort(([a], [b]) => a - b)
-    .map(([columnIndex, { weekday, confidence }]) => ({
+    .map(([columnIndex, { weekday, confidence, sourceText }]) => ({
       columnIndex,
       weekday,
-      source: "ocr",
+      source: "ocr" as const,
       confidence,
+      sourceText,
       warnings: [],
     }));
 }
@@ -155,10 +153,14 @@ export function applyMondayFallback(
   const result: WeekdayColumnMapping[] = [];
   let weekdayIdx = 0;
 
-  for (let col = scheduleColStart; col < totalColumns && weekdayIdx < WEEKDAY_ORDER.length; col++) {
+  for (
+    let col = scheduleColStart;
+    col < totalColumns && weekdayIdx < ORDERED_WEEKDAYS.length;
+    col++
+  ) {
     result.push({
       columnIndex: col,
-      weekday: WEEKDAY_ORDER[weekdayIdx],
+      weekday: ORDERED_WEEKDAYS[weekdayIdx],
       source: "fallback",
       confidence: 1,
       warnings: [],
@@ -167,6 +169,86 @@ export function applyMondayFallback(
   }
 
   return result;
+}
+
+// ─── remapWeekdaysFromAnchor ──────────────────────────────────────────────────
+
+/**
+ * Re-sequence all schedule-column weekday mappings around a user-chosen anchor.
+ *
+ * The anchor column's weekday is fixed as given. Columns before the anchor are
+ * assigned earlier weekdays (backward); columns after are assigned later weekdays
+ * (forward). Columns that go out of range (before Monday or after Sunday) are set
+ * to null with an explanatory warning.
+ *
+ * Key points:
+ * - Sequencing uses schedule-column position (rank among sorted mappings), NOT
+ *   raw grid columnIndex. This handles gaps caused by time-axis or label columns.
+ * - Never wraps (Sunday → Monday or Monday → Sunday).
+ * - Does not mutate the input array or any mapping object.
+ * - Every changed mapping receives source "user" and confidence 1.
+ *
+ * @param mappings           Current schedule-column mappings (any order, any gaps).
+ * @param anchorColumnIndex  The raw grid columnIndex of the anchor column.
+ * @param anchorWeekday      The weekday to assign to the anchor.
+ * @returns A new array of updated mappings in the same order as the input.
+ */
+export function remapWeekdaysFromAnchor(
+  mappings: WeekdayColumnMapping[],
+  anchorColumnIndex: number,
+  anchorWeekday: WeekdayName
+): WeekdayColumnMapping[] {
+  if (mappings.length === 0) return [];
+
+  // Sort by columnIndex to get positional rank
+  const sorted = [...mappings].sort((a, b) => a.columnIndex - b.columnIndex);
+
+  // Find the anchor's position in the sorted list
+  const anchorRank = sorted.findIndex((m) => m.columnIndex === anchorColumnIndex);
+  if (anchorRank === -1) {
+    // Anchor not found — return unchanged
+    return mappings.map((m) => ({ ...m }));
+  }
+
+  const anchorWeekdayIdx = ORDERED_WEEKDAYS.indexOf(anchorWeekday);
+
+  // Build updated sorted array
+  const updated: WeekdayColumnMapping[] = sorted.map((m, rank) => {
+    const offset = rank - anchorRank; // negative = before anchor, positive = after
+    const weekdayIdx = anchorWeekdayIdx + offset;
+
+    if (weekdayIdx < 0) {
+      return {
+        ...m,
+        weekday: null,
+        source: "user" as const,
+        confidence: 1,
+        warnings: ["Not enough earlier weekdays exist to assign this column."],
+      };
+    }
+
+    if (weekdayIdx >= ORDERED_WEEKDAYS.length) {
+      return {
+        ...m,
+        weekday: null,
+        source: "user" as const,
+        confidence: 1,
+        warnings: ["Not enough later weekdays exist to assign this column."],
+      };
+    }
+
+    return {
+      ...m,
+      weekday: ORDERED_WEEKDAYS[weekdayIdx],
+      source: "user" as const,
+      confidence: 1,
+      warnings: [],
+    };
+  });
+
+  // Return in the original input order to avoid surprising callers
+  const updatedByIndex = new Map(updated.map((m) => [m.columnIndex, m]));
+  return mappings.map((m) => updatedByIndex.get(m.columnIndex) ?? { ...m });
 }
 
 // ─── validateWeekdayMappings ──────────────────────────────────────────────────
@@ -198,7 +280,9 @@ export function validateWeekdayMappings(
     const warnings: string[] = [];
 
     if (m.weekday === null) {
-      warnings.push(`Column ${m.columnIndex + 1} has no weekday assigned.`);
+      warnings.push(
+        `Column ${m.columnIndex + 1} has no weekday assigned. Assign a weekday before exporting this class.`
+      );
     } else if ((weekdayCounts.get(m.weekday) ?? 0) > 1) {
       warnings.push(
         `${m.weekday} is assigned to more than one column. Only one column per weekday is expected.`
@@ -208,3 +292,32 @@ export function validateWeekdayMappings(
     return { ...m, warnings };
   });
 }
+
+// ─── setColumnUnassigned ──────────────────────────────────────────────────────
+
+/**
+ * Mark a single schedule column as Unassigned (weekday: null).
+ *
+ * Neighboring columns are NOT changed. The selected mapping receives
+ * source "user" and confidence 1.
+ *
+ * @param mappings       Current mapping list.
+ * @param columnIndex    The raw grid columnIndex to unassign.
+ * @returns New mapping array with only the selected column changed.
+ */
+export function setColumnUnassigned(
+  mappings: WeekdayColumnMapping[],
+  columnIndex: number
+): WeekdayColumnMapping[] {
+  return mappings.map((m) => {
+    if (m.columnIndex !== columnIndex) return { ...m };
+    return {
+      ...m,
+      weekday: null,
+      source: "user" as const,
+      confidence: 1,
+      warnings: ["Assign a weekday before exporting this class."],
+    };
+  });
+}
+

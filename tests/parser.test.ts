@@ -313,3 +313,584 @@ describe("Legacy parseOcrResult returns EditableFieldState shape", () => {
     expect(r._diagnostics?.venue.value).toBe("L01");
   });
 });
+// ─── Wrapped time-range parsing ───────────────────────────────────────────────
+
+describe("wrapped OCR time ranges", () => {
+  it("parses an AM/PM time range split after the separator", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.courseCode.value).toBe("PHED 1027");
+    expect(result.courseTitle.value).toBe("");
+    expect(result.classType.value).toBe("Lecture");
+    expect(result.startTime.value).toBe("9:30AM");
+    expect(result.endTime.value).toBe("11:15AM");
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+
+  it("parses an AM/PM time range when the separator starts the next line", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM",
+        "- 11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.courseCode.value).toBe("PHED 1027");
+    expect(result.courseTitle.value).toBe("");
+    expect(result.classType.value).toBe("Lecture");
+    expect(result.startTime.value).toBe("9:30AM");
+    expect(result.endTime.value).toBe("11:15AM");
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+
+  it("parses a wrapped 24-hour time range", () => {
+    const result = parse(
+      [
+        "COMP 2011 - LT7",
+        "FT Lecture",
+        "14:00 -",
+        "15:50",
+      ].join("\n")
+    );
+
+    expect(result.courseCode.value).toBe("COMP 2011");
+    expect(result.courseTitle.value).toBe("");
+    expect(result.classType.value).toBe("FT Lecture");
+    expect(result.startTime.value).toBe("14:00");
+    expect(result.endTime.value).toBe("15:50");
+    expect(result.venue.value).toBe("LT7");
+  });
+
+  it("parses a wrapped time range with spaces before AM and PM", () => {
+    const result = parse(
+      [
+        "ENGG 2020 - R301",
+        "Tutorial",
+        "9:30 AM -",
+        "11:15 AM",
+      ].join("\n")
+    );
+
+    expect(result.startTime.value).toBe("9:30 AM");
+    expect(result.endTime.value).toBe("11:15 AM");
+    expect(result.venue.value).toBe("R301");
+  });
+
+  it("does not fabricate a time range from one isolated time", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.startTime.value).toBe("");
+    expect(result.endTime.value).toBe("");
+  });
+
+  it("does not interpret the course number as a time", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.courseCode.value).toBe("PHED 1027");
+    expect(result.startTime.value).toBe("");
+    expect(result.endTime.value).toBe("");
+  });
+});
+
+// ─── Venue candidate competition ─────────────────────────────────────────────
+
+describe("venue candidate scoring and override", () => {
+  it("selects Lingnan Stadium over a weak one-letter header suffix", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM - 11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("Lingnan Stadium");
+    expect(result.venue.value).not.toBe("H");
+  });
+
+  it("selects Lingnan Stadium when the time range is wrapped", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+
+  it("allows a strong separate venue to override L01", () => {
+    const result = parse(
+      [
+        "PHED 1027 - L01",
+        "Lecture",
+        "9:30AM - 11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+
+  it("retains L01 when no stronger separate venue exists", () => {
+    const result = parse(
+      [
+        "STAT 2003AEF - L01",
+        "FT Lecture",
+        "09:00 - 10:50",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("L01");
+  });
+
+  it("retains LT7 when no stronger separate venue exists", () => {
+    const result = parse(
+      [
+        "ENGG 2020 - LT7",
+        "Interactive Tutorial",
+        "11:30 AM - 12:15 PM",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("LT7");
+  });
+
+  it("retains R301 when no stronger separate venue exists", () => {
+    const result = parse(
+      [
+        "COMP 2011 - R301",
+        "FT Lecture",
+        "14:00 - 15:50",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("R301");
+  });
+
+  it("retains numeric venue 608 when no stronger venue exists", () => {
+    const result = parse(
+      [
+        "MATH 1013 - 608",
+        "Laboratory",
+        "09:00 - 10:50",
+      ].join("\n")
+    );
+
+    expect(result.venue.value).toBe("608");
+  });
+
+  it("does not put the header suffix into classType", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM - 11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.classType.value).toBe("Lecture");
+    expect(result.classType.value).not.toContain("H");
+  });
+
+  it("does not use Lingnan Stadium as courseTitle", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM - 11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.courseTitle.value).toBe("");
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+});
+
+// ─── PHED example end-to-end regression ──────────────────────────────────────
+
+describe("PHED 1027 wrapped OCR regression", () => {
+  const input = [
+    "PHED 1027 - H",
+    "Lecture",
+    "9:30AM -",
+    "11:15AM",
+    "Lingnan Stadium",
+  ].join("\n");
+
+  const result = parse(input);
+
+  it("extracts PHED 1027 as the course code", () => {
+    expect(result.courseCode.value).toBe("PHED 1027");
+  });
+
+  it("leaves the course title empty", () => {
+    expect(result.courseTitle.value).toBe("");
+  });
+
+  it("extracts Lecture as the class type", () => {
+    expect(result.classType.value).toBe("Lecture");
+  });
+
+  it("reconstructs 9:30AM as the start time", () => {
+    expect(result.startTime.value).toBe("9:30AM");
+  });
+
+  it("reconstructs 11:15AM as the end time", () => {
+    expect(result.endTime.value).toBe("11:15AM");
+  });
+
+  it("selects Lingnan Stadium as the venue", () => {
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+
+  it("does not select H as the venue", () => {
+    expect(result.venue.value).not.toBe("H");
+  });
+
+  it("does not add H to the class type", () => {
+    expect(result.classType.value).not.toContain("H");
+  });
+
+  it("records source lines for the reconstructed start time", () => {
+    expect(result.startTime.sourceLineIndexes).toContain(2);
+  });
+
+  it("records both wrapped source lines for the time range", () => {
+    expect(result.startTime.sourceLineIndexes).toEqual(
+      expect.arrayContaining([2, 3])
+    );
+
+    expect(result.endTime.sourceLineIndexes).toEqual(
+      expect.arrayContaining([2, 3])
+    );
+  });
+
+  it("records the Lingnan Stadium source line", () => {
+    expect(result.venue.sourceLineIndexes).toContain(4);
+  });
+});
+
+// ─── Diagnostics for wrapped lines and venue alternatives ────────────────────
+
+describe("wrapped time and venue diagnostics", () => {
+  it("keeps the complete wrapped-time result in diagnostics", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    const diagnosticText = result.classifiedLines
+      .map((line) => line.normalizedText)
+      .join("\n");
+
+    expect(diagnosticText).toContain(
+      "9:30AM - 11:15AM"
+    );
+  });
+
+  it("classifies the reconstructed time as time-range", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    const timeLine = result.classifiedLines.find(
+      (line) =>
+        line.normalizedText ===
+        "9:30AM - 11:15AM"
+    );
+
+    expect(timeLine).toBeDefined();
+    expect(timeLine?.role).toBe("time-range");
+  });
+
+  it("classifies Lingnan Stadium as venue", () => {
+    const result = parse(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    const venueLine = result.classifiedLines.find(
+      (line) =>
+        line.normalizedText ===
+        "Lingnan Stadium"
+    );
+
+    expect(venueLine).toBeDefined();
+    expect(venueLine?.role).toBe("venue");
+  });
+});
+
+// ─── Legacy parser compatibility for PHED example ────────────────────────────
+
+describe("legacy parseOcrResult handles wrapped PHED example", () => {
+  it("returns correct editable field values", () => {
+    const result = parseOcrResult(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.courseCode.value).toBe("PHED 1027");
+    expect(result.courseTitle.value).toBe("");
+    expect(result.classType.value).toBe("Lecture");
+    expect(result.startTime.value).toBe("9:30AM");
+    expect(result.endTime.value).toBe("11:15AM");
+    expect(result.venue.value).toBe("Lingnan Stadium");
+  });
+
+  it("preserves OCR source and clean dirty state", () => {
+    const result = parseOcrResult(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result.courseCode.source).toBe("ocr");
+    expect(result.courseCode.dirty).toBe(false);
+    expect(result.venue.source).toBe("ocr");
+    expect(result.venue.dirty).toBe(false);
+  });
+
+  it("attaches PHED parser diagnostics", () => {
+    const result = parseOcrResult(
+      [
+        "PHED 1027 - H",
+        "Lecture",
+        "9:30AM -",
+        "11:15AM",
+        "Lingnan Stadium",
+      ].join("\n")
+    );
+
+    expect(result._diagnostics).toBeDefined();
+    expect(
+      result._diagnostics?.courseCode.value
+    ).toBe("PHED 1027");
+
+    expect(
+      result._diagnostics?.venue.value
+    ).toBe("Lingnan Stadium");
+  });
+});
+
+// ─── Weekday remapping pure-function tests ───────────────────────────────────
+
+import {
+  remapWeekdaysFromAnchor,
+  setColumnUnassigned,
+  validateWeekdayMappings,
+} from "../src/lib/timetable/weekdayDetection";
+import type { WeekdayColumnMapping } from "../src/types/index";
+
+function makeMappings(count: number, columnIndexes?: number[]): WeekdayColumnMapping[] {
+  const indexes = columnIndexes ?? Array.from({ length: count }, (_, i) => i);
+  return indexes.map((columnIndex) => ({
+    columnIndex,
+    weekday: null,
+    source: "unknown" as const,
+    confidence: 0,
+    warnings: [],
+  }));
+}
+
+describe("remapWeekdaysFromAnchor — Test 1: Set Column 3 (idx 2) to Wednesday", () => {
+  // 5 columns (indexes 0–4), anchor = index 2 (third column) → Wednesday
+  const result = remapWeekdaysFromAnchor(makeMappings(5), 2, "Wednesday");
+
+  it("Column 1 is Monday", () => expect(result.find(m => m.columnIndex === 0)?.weekday).toBe("Monday"));
+  it("Column 2 is Tuesday", () => expect(result.find(m => m.columnIndex === 1)?.weekday).toBe("Tuesday"));
+  it("Column 3 is Wednesday", () => expect(result.find(m => m.columnIndex === 2)?.weekday).toBe("Wednesday"));
+  it("Column 4 is Thursday", () => expect(result.find(m => m.columnIndex === 3)?.weekday).toBe("Thursday"));
+  it("Column 5 is Friday", () => expect(result.find(m => m.columnIndex === 4)?.weekday).toBe("Friday"));
+});
+
+describe("remapWeekdaysFromAnchor — Test 2: Set Column 2 (idx 1) to Tuesday", () => {
+  const result = remapWeekdaysFromAnchor(makeMappings(5), 1, "Tuesday");
+
+  it("Column 1 is Monday", () => expect(result.find(m => m.columnIndex === 0)?.weekday).toBe("Monday"));
+  it("Column 2 is Tuesday", () => expect(result.find(m => m.columnIndex === 1)?.weekday).toBe("Tuesday"));
+  it("Column 3 is Wednesday", () => expect(result.find(m => m.columnIndex === 2)?.weekday).toBe("Wednesday"));
+  it("Column 4 is Thursday", () => expect(result.find(m => m.columnIndex === 3)?.weekday).toBe("Thursday"));
+  it("Column 5 is Friday", () => expect(result.find(m => m.columnIndex === 4)?.weekday).toBe("Friday"));
+});
+
+describe("remapWeekdaysFromAnchor — Test 3: Set Column 3 (idx 2) to Thursday", () => {
+  const result = remapWeekdaysFromAnchor(makeMappings(5), 2, "Thursday");
+
+  it("Column 1 is Tuesday", () => expect(result.find(m => m.columnIndex === 0)?.weekday).toBe("Tuesday"));
+  it("Column 2 is Wednesday", () => expect(result.find(m => m.columnIndex === 1)?.weekday).toBe("Wednesday"));
+  it("Column 3 is Thursday", () => expect(result.find(m => m.columnIndex === 2)?.weekday).toBe("Thursday"));
+  it("Column 4 is Friday", () => expect(result.find(m => m.columnIndex === 3)?.weekday).toBe("Friday"));
+  it("Column 5 is Saturday", () => expect(result.find(m => m.columnIndex === 4)?.weekday).toBe("Saturday"));
+});
+
+describe("remapWeekdaysFromAnchor — Test 4: Set Column 3 (idx 2) to Monday", () => {
+  const result = remapWeekdaysFromAnchor(makeMappings(5), 2, "Monday");
+
+  it("Column 1 is Unassigned (null)", () => expect(result.find(m => m.columnIndex === 0)?.weekday).toBeNull());
+  it("Column 2 is Unassigned (null)", () => expect(result.find(m => m.columnIndex === 1)?.weekday).toBeNull());
+  it("Column 3 is Monday", () => expect(result.find(m => m.columnIndex === 2)?.weekday).toBe("Monday"));
+  it("Column 4 is Tuesday", () => expect(result.find(m => m.columnIndex === 3)?.weekday).toBe("Tuesday"));
+  it("Column 5 is Wednesday", () => expect(result.find(m => m.columnIndex === 4)?.weekday).toBe("Wednesday"));
+  it("Column 1 has out-of-range warning", () =>
+    expect(result.find(m => m.columnIndex === 0)?.warnings[0]).toContain("Not enough earlier weekdays"));
+  it("Column 2 has out-of-range warning", () =>
+    expect(result.find(m => m.columnIndex === 1)?.warnings[0]).toContain("Not enough earlier weekdays"));
+});
+
+describe("remapWeekdaysFromAnchor — Test 5: Set Column 3 (idx 2) to Sunday", () => {
+  const result = remapWeekdaysFromAnchor(makeMappings(5), 2, "Sunday");
+
+  it("Column 1 is Friday", () => expect(result.find(m => m.columnIndex === 0)?.weekday).toBe("Friday"));
+  it("Column 2 is Saturday", () => expect(result.find(m => m.columnIndex === 1)?.weekday).toBe("Saturday"));
+  it("Column 3 is Sunday", () => expect(result.find(m => m.columnIndex === 2)?.weekday).toBe("Sunday"));
+  it("Column 4 is Unassigned (null)", () => expect(result.find(m => m.columnIndex === 3)?.weekday).toBeNull());
+  it("Column 5 is Unassigned (null)", () => expect(result.find(m => m.columnIndex === 4)?.weekday).toBeNull());
+  it("Column 4 has out-of-range warning", () =>
+    expect(result.find(m => m.columnIndex === 3)?.warnings[0]).toContain("Not enough later weekdays"));
+});
+
+describe("remapWeekdaysFromAnchor — Test 6: Gaps in raw column indexes", () => {
+  // Gaps: raw indexes 1, 3, 4, 6, 7 — third column (idx 4) set to Wednesday
+  const gappedMappings = makeMappings(5, [1, 3, 4, 6, 7]);
+  const result = remapWeekdaysFromAnchor(gappedMappings, 4, "Wednesday");
+
+  it("raw column 1 is Monday", () => expect(result.find(m => m.columnIndex === 1)?.weekday).toBe("Monday"));
+  it("raw column 3 is Tuesday", () => expect(result.find(m => m.columnIndex === 3)?.weekday).toBe("Tuesday"));
+  it("raw column 4 is Wednesday", () => expect(result.find(m => m.columnIndex === 4)?.weekday).toBe("Wednesday"));
+  it("raw column 6 is Thursday", () => expect(result.find(m => m.columnIndex === 6)?.weekday).toBe("Thursday"));
+  it("raw column 7 is Friday", () => expect(result.find(m => m.columnIndex === 7)?.weekday).toBe("Friday"));
+});
+
+describe("setColumnUnassigned — Test 7: Selecting Unassigned changes only one column", () => {
+  const before = remapWeekdaysFromAnchor(makeMappings(5), 2, "Wednesday");
+  const after = setColumnUnassigned(before, 2);
+
+  it("column 2 (anchor) becomes null", () => expect(after.find(m => m.columnIndex === 2)?.weekday).toBeNull());
+  it("column 0 stays Monday", () => expect(after.find(m => m.columnIndex === 0)?.weekday).toBe("Monday"));
+  it("column 1 stays Tuesday", () => expect(after.find(m => m.columnIndex === 1)?.weekday).toBe("Tuesday"));
+  it("column 3 stays Thursday", () => expect(after.find(m => m.columnIndex === 3)?.weekday).toBe("Thursday"));
+  it("column 4 stays Friday", () => expect(after.find(m => m.columnIndex === 4)?.weekday).toBe("Friday"));
+  it("unassigned column has export warning", () =>
+    expect(after.find(m => m.columnIndex === 2)?.warnings[0]).toContain("Assign a weekday"));
+});
+
+describe("remapWeekdaysFromAnchor — Test 8: Original array is not mutated", () => {
+  const original = makeMappings(5);
+  const snapshot = original.map(m => ({ ...m }));
+  remapWeekdaysFromAnchor(original, 2, "Wednesday");
+
+  it("original weekdays are unchanged after remap", () => {
+    for (let i = 0; i < original.length; i++) {
+      expect(original[i].weekday).toBe(snapshot[i].weekday);
+    }
+  });
+
+  it("original mapping objects are not mutated", () => {
+    for (let i = 0; i < original.length; i++) {
+      expect(original[i]).toEqual(snapshot[i]);
+    }
+  });
+});
+
+describe("remapWeekdaysFromAnchor — Test 9 & 10: User source and confidence", () => {
+  const result = remapWeekdaysFromAnchor(makeMappings(5), 2, "Wednesday");
+
+  it("every changed mapping has source 'user'", () => {
+    for (const m of result) {
+      if (m.weekday !== null) {
+        expect(m.source).toBe("user");
+      }
+    }
+  });
+
+  it("every user-directed mapping has confidence 1", () => {
+    for (const m of result) {
+      expect(m.confidence).toBe(1);
+    }
+  });
+});
+
+describe("validateWeekdayMappings — Test 17: Duplicate mapping produces warning", () => {
+  const duplicates: WeekdayColumnMapping[] = [
+    { columnIndex: 0, weekday: "Monday", source: "ocr", confidence: 0.9, warnings: [] },
+    { columnIndex: 1, weekday: "Monday", source: "ocr", confidence: 0.9, warnings: [] },
+    { columnIndex: 2, weekday: "Wednesday", source: "ocr", confidence: 0.9, warnings: [] },
+  ];
+  const validated = validateWeekdayMappings(duplicates);
+
+  it("first Monday column receives a duplicate warning", () =>
+    expect(validated[0].warnings[0]).toContain("more than one column"));
+  it("second Monday column also receives a duplicate warning", () =>
+    expect(validated[1].warnings[0]).toContain("more than one column"));
+  it("Wednesday column has no warnings", () =>
+    expect(validated[2].warnings).toHaveLength(0));
+});
+
+describe("validateWeekdayMappings — Test 18: Unassigned weekday produces export warning", () => {
+  const mappings: WeekdayColumnMapping[] = [
+    { columnIndex: 0, weekday: null, source: "unknown", confidence: 0, warnings: [] },
+    { columnIndex: 1, weekday: "Tuesday", source: "ocr", confidence: 0.9, warnings: [] },
+  ];
+  const validated = validateWeekdayMappings(mappings);
+
+  it("unassigned column has a warning mentioning export", () =>
+    expect(validated[0].warnings[0]).toMatch(/weekday.*export|export.*weekday/i));
+  it("assigned column has no warnings", () =>
+    expect(validated[1].warnings).toHaveLength(0));
+});

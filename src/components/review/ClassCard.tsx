@@ -1,32 +1,40 @@
 "use client";
 
 import { getColor } from "@/src/lib/timetable/classColors";
-import type { ClassGroup, ClassRecord } from "@/src/types";
+import { ORDERED_WEEKDAYS } from "@/src/types";
+import type { ClassGroup, ClassRecord, WeekdayName } from "@/src/types";
 import type { ParsedClassInformation } from "@/src/lib/ocr/parseOcrResult";
-
-const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 interface ClassCardProps {
   record: ClassRecord;
   group: ClassGroup;
   cardNumber: number;
+  /** Resolved weekday label for this card's column, e.g. "Monday" or "Unassigned" */
+  weekdayLabel: string;
+  /** True when the column has no weekday assigned (prevents export) */
+  weekdayUnassigned: boolean;
   onFieldChange: (
     recordId: string,
     field: "courseCode" | "courseTitle" | "classType" | "startTime" | "endTime" | "venue",
     value: string
   ) => void;
   onRetryOcr: (recordId: string) => void;
+  /** Called when user changes the weekday directly from the card */
+  onWeekdayChange: (columnIndex: number, weekday: WeekdayName | null) => void;
 }
 
 export function ClassCard({
   record,
   group,
   cardNumber,
+  weekdayLabel,
+  weekdayUnassigned,
   onFieldChange,
   onRetryOcr,
+  onWeekdayChange,
 }: ClassCardProps) {
   const color = getColor(record.colorId);
-  const weekday = WEEKDAY_NAMES[group.weekdayColumnIndex] ?? `Col ${group.weekdayColumnIndex + 1}`;
+  const weekday = weekdayLabel;
 
   const statusLabel = {
     idle: "Waiting for OCR",
@@ -58,15 +66,36 @@ export function ClassCard({
           <span className="text-sm font-semibold" style={{ color: color.textColor }}>
             Class {cardNumber}
           </span>
-          <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: color.strongFill, color: "#fff" }}>
-            {weekday}
-          </span>
+          <select
+            aria-label={`Weekday for class ${cardNumber}`}
+            value={weekdayUnassigned ? "" : weekdayLabel}
+            onChange={(e) => {
+              const val = e.target.value;
+              onWeekdayChange(group.weekdayColumnIndex, val === "" ? null : (val as WeekdayName));
+            }}
+            className="text-xs rounded px-1.5 py-0.5 border-0 cursor-pointer font-medium"
+            style={{ backgroundColor: color.strongFill, color: "#fff" }}
+          >
+            <option value="">Unassigned</option>
+            {ORDERED_WEEKDAYS.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
         </div>
         <OcrStatusBadge status={record.ocrStatus} />
       </div>
 
       {/* Card body */}
       <div className="px-4 py-3 flex flex-col gap-2.5 bg-white dark:bg-gray-900">
+        {weekdayUnassigned && (
+          <div
+            role="alert"
+            className="flex items-center gap-1.5 text-xs text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950/40 border border-yellow-200 dark:border-yellow-800 rounded px-2 py-1"
+          >
+            <span aria-hidden="true">⚠</span>
+            Assign a weekday before exporting this class.
+          </div>
+        )}
         {record.ocrStatus === "processing" && (
           <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             <svg aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24">

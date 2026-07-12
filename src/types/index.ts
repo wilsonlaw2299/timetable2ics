@@ -244,15 +244,28 @@ export type WeekdayName =
   | "Saturday"
   | "Sunday";
 
+/** All weekday names in calendar order */
+export const ORDERED_WEEKDAYS: WeekdayName[] = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+
 export interface WeekdayColumnMapping {
   /** 0-based column index in the timetable grid */
   columnIndex: number;
-  /** Detected or user-assigned weekday, or null when unknown */
+  /** Detected or user-assigned weekday, or null when unassigned */
   weekday: WeekdayName | null;
   /** How this mapping was established */
-  source: "ocr" | "user" | "fallback";
+  source: "ocr" | "user" | "fallback" | "unknown";
   /** Confidence 0–1 (1 for user-set and fallback mappings) */
   confidence: number;
+  /** Raw OCR text from which the weekday was detected */
+  sourceText?: string;
   /** Non-fatal validation messages */
   warnings: string[];
 }

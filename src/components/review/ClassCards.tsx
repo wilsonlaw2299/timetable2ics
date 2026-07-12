@@ -1,24 +1,28 @@
 "use client";
 
 import { ClassCard } from "./ClassCard";
-import type { ClassGroup, ClassRecord } from "@/src/types";
+import type { ClassGroup, ClassRecord, WeekdayColumnMapping, WeekdayName } from "@/src/types";
 
 interface ClassCardsProps {
   classGroups: ClassGroup[];
   classRecords: ClassRecord[];
+  weekdayMappingByColumn: Map<number, WeekdayColumnMapping>;
   onFieldChange: (
     recordId: string,
     field: "courseCode" | "courseTitle" | "classType" | "startTime" | "endTime" | "venue",
     value: string
   ) => void;
   onRetryOcr: (recordId: string) => void;
+  onWeekdayChange: (columnIndex: number, weekday: WeekdayName | null) => void;
 }
 
 export function ClassCards({
   classGroups,
   classRecords,
+  weekdayMappingByColumn,
   onFieldChange,
   onRetryOcr,
+  onWeekdayChange,
 }: ClassCardsProps) {
   if (classGroups.length === 0) {
     return (
@@ -35,17 +39,24 @@ export function ClassCards({
       {classGroups.map((group, index) => {
         const record = classRecords.find((r) => r.groupId === group.id);
         if (!record) return null;
+        const mapping = weekdayMappingByColumn.get(group.weekdayColumnIndex);
+        const weekdayLabel = mapping?.weekday ?? "Unassigned";
+        const weekdayUnassigned = !mapping?.weekday;
         return (
           <ClassCard
             key={group.id}
             group={group}
             record={record}
             cardNumber={index + 1}
+            weekdayLabel={weekdayLabel}
+            weekdayUnassigned={weekdayUnassigned}
             onFieldChange={onFieldChange}
             onRetryOcr={onRetryOcr}
+            onWeekdayChange={onWeekdayChange}
           />
         );
       })}
     </div>
   );
 }
+
