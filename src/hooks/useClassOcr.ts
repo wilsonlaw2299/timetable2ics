@@ -1,0 +1,192 @@
+/**
+ * useClassOcr
+ *
+ * Manages ClassRecord state and debounced OCR synchronization.
+ *
+ * - Creates/updates records whenever classGroups change.
+ * - After OCR_DEBOUNCE_MS of inactivity, enqueues OCR for stale groups.
+ * - Applies OCR results only when the group revision still matches.
+ * - Never overwrites user-edited fields (dirty === true).
+ */
+
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cancelOcrJob, enqueueOcrJob } from "@/src/lib/ocr/ocrManager";
+import { cropClassGroupFromElement } from "@/src/lib/ocr/cropClassGroup";
+import { parseOcrResult } from "@/src/lib/ocr/parseOcrResult";
+import type { ClassGroup, ClassRecord, EditableFieldState } from "@/src/types";
+
+const OCR_DEBOUNCE_MS = 500;
+
+function makeField(value: string): EditableFieldState {
+  return { value, source: "ocr", dirty: false };
+}
+
+function makeBlankRecord(group: ClassGroup): ClassRecord {
+  return {
+    id: `record-${group.id}`,
+    groupId: group.id,
+    colorId: group.colorId,
+    weekdayColumnIndex: group.weekdayColumnIndex,
+    ocrStatus: "queued",
+    ocrText: "",
+    courseCode: makeField(""),
+    courseTitle: makeField(""),
+    classType: makeField(""),
+    startTime: makeField(""),
+    endTime: makeField(""),
+    venue: makeField(""),
+    lastProcessedRevision: -1,
+  };
+}
+
+export function useClassOcr(
+  classGroups: ClassGroup[],
+  imageRef: React.RefObject<HTMLImageElement | null>,
+  imageWidth: number,
+  imageHeight: number
+) {
+  const [records, setRecords] = useState<ClassRecord[]>([]);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Sync records with groups whenever groups change
+  useEffect(() => {
+    setRecords((prev) => {
+      const prevMap = new Map(prev.map((r) => [r.groupId, r]));
+      const next: ClassRecord[] = classGroups.map((group) => {
+        const existing = prevMap.get(group.id);
+        if (!existing) {
+          // New group
+          return makeBlankRecord(group);
+        }
+        if (existing.lastProcessedRevision !== group.revision) {
+          // Group changed — requeue OCR but preserve user-edited fields
+          return {
+            ...existing,
+            colorId: group.colorId,
+            ocrStatus: "queued" as const,
+            lastProcessedRevision: existing.lastProcessedRevision,
+          };
+        }
+        return { ...existing, colorId: group.colorId };
+      });
+      // Cancel OCR for removed groups
+      const nextIds = new Set(next.map((r) => r.groupId));
+      for (const r of prev) {
+        if (!nextIds.has(r.groupId)) cancelOcrJob(r.groupId);
+      }
+      return next;
+    });
+  }, [classGroups]);
+
+  // Debounced OCR trigger
+  useEffect(() => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+
+    debounceTimer.current = setTimeout(() => {
+      const imgEl = imageRef.current;
+      if (!imgEl) return;
+
+      setRecords((prev) => {
+        const updated = prev.map((record) => {
+          const group = classGroups.find((g) => g.id === record.groupId);
+          if (!group) return record;
+          if (record.lastProcessedRevision === group.revision) return record;
+          if (record.ocrStatus === "processing") return record;
+
+          // Enqueue
+          let canvas: HTMLCanvasElement;
+          try {
+            canvas = cropClassGroupFromElement(imgEl, group, imageWidth, imageHeight);
+          } catch {
+            return { ...record, ocrStatus: "error" as const, ocrError: "Crop failed" };
+          }
+
+          enqueueOcrJob({
+            groupId: group.id,
+            revision: group.revision,
+            canvas,
+            onResult(groupId, revision, text) {
+              setRecords((rs) =>
+                rs.map((r) => {
+                  if (r.groupId !== groupId) return r;
+                  const currentGroup = classGroups.find((g) => g.id === groupId);
+                  if (!currentGroup || currentGroup.revision !== revision) return r;
+                  const parsed = parseOcrResult(text);
+                  return {
+                    ...r,
+                    ocrStatus: "complete" as const,
+                    ocrText: text,
+                    lastProcessedRevision: revision,
+                    ocrDiagnostics: parsed._diagnostics,
+                    courseCode: r.courseCode.dirty ? r.courseCode : parsed.courseCode,
+                    courseTitle: r.courseTitle.dirty ? r.courseTitle : parsed.courseTitle,
+                    classType: r.classType.dirty ? r.classType : parsed.classType,
+                    startTime: r.startTime.dirty ? r.startTime : parsed.startTime,
+                    endTime: r.endTime.dirty ? r.endTime : parsed.endTime,
+                    venue: r.venue.dirty ? r.venue : parsed.venue,
+                  };
+                })
+              );
+            },
+            onError(groupId, revision, error) {
+              setRecords((rs) =>
+                rs.map((r) => {
+                  if (r.groupId !== groupId) return r;
+                  const currentGroup = classGroups.find((g) => g.id === groupId);
+                  if (!currentGroup || currentGroup.revision !== revision) return r;
+                  return {
+                    ...r,
+                    ocrStatus: "error" as const,
+                    ocrError: error,
+                    lastProcessedRevision: revision,
+                  };
+                })
+              );
+            },
+          });
+
+          return { ...record, ocrStatus: "processing" as const };
+        });
+        return updated;
+      });
+    }, OCR_DEBOUNCE_MS);
+
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classGroups, imageWidth, imageHeight]);
+
+  const updateField = useCallback(
+    (
+      recordId: string,
+      field: keyof Pick<ClassRecord, "courseCode" | "courseTitle" | "classType" | "startTime" | "endTime" | "venue">,
+      value: string
+    ) => {
+      setRecords((prev) =>
+        prev.map((r) =>
+          r.id === recordId
+            ? { ...r, [field]: { value, source: "user" as const, dirty: true } }
+            : r
+        )
+      );
+    },
+    []
+  );
+
+  const retryOcr = useCallback(
+    (recordId: string) => {
+      setRecords((prev) =>
+        prev.map((r) => {
+          if (r.id !== recordId) return r;
+          return { ...r, ocrStatus: "queued" as const, lastProcessedRevision: -1 };
+        })
+      );
+    },
+    []
+  );
+
+  return { records, updateField, retryOcr };
+}
