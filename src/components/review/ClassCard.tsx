@@ -1,6 +1,7 @@
 "use client";
 
-import { getColor } from "@/src/lib/timetable/classColors";
+import { useState } from "react";
+import { CLASS_COLORS, getColor } from "@/src/lib/timetable/classColors";
 import { ORDERED_WEEKDAYS } from "@/src/types";
 import type { ClassGroup, ClassRecord, WeekdayName } from "@/src/types";
 import type { ParsedClassInformation } from "@/src/lib/ocr/parseOcrResult";
@@ -22,6 +23,8 @@ interface ClassCardProps {
   onRetryOcr: (recordId: string) => void;
   /** Called when user changes the weekday directly from the card */
   onWeekdayChange: (columnIndex: number, weekday: WeekdayName | null) => void;
+  /** Called when user changes the color of this class from the card */
+  onColorChange: (groupId: string, colorId: string) => void;
 }
 
 export function ClassCard({
@@ -33,6 +36,7 @@ export function ClassCard({
   onFieldChange,
   onRetryOcr,
   onWeekdayChange,
+  onColorChange,
 }: ClassCardProps) {
   const color = getColor(record.colorId);
   const weekday = weekdayLabel;
@@ -59,13 +63,12 @@ export function ClassCard({
         style={{ backgroundColor: color.fill }}
       >
         <div className="flex items-center gap-2">
-          <span
-            className="inline-block w-3 h-3 rounded-full flex-shrink-0"
-            style={{ backgroundColor: color.strongFill }}
-            aria-hidden="true"
+          <ColorPicker
+            currentColorId={record.colorId}
+            onColorChange={(colorId) => onColorChange(group.id, colorId)}
           />
           <span className="text-sm font-semibold" style={{ color: color.textColor }}>
-            Class {cardNumber}
+             {cardNumber}
           </span>
           <select
             aria-label={`Weekday for class ${cardNumber}`}
@@ -271,12 +274,12 @@ function VenueField({
           />
         )}
       </label>
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         <input
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 min-w-0 text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="flex-[4_1_10rem] min-w-0 text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           placeholder="Enter venue…"
         />
         {hasCandidates && (
@@ -289,7 +292,7 @@ function VenueField({
               if (v === SENTINEL_CLEAR) { onChange(""); return; }
               onChange(v);
             }}
-            className="text-sm px-1.5 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+            className="flex-[1_1_5rem] min-w-0 text-sm px-1.5 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
           >
             <option value={SENTINEL_KEEP}>Suggestions…</option>
             {venueCandidates.map((c) => (
@@ -301,6 +304,56 @@ function VenueField({
           </select>
         )}
       </div>
+    </div>
+  );
+}
+
+function ColorPicker({
+  currentColorId,
+  onColorChange,
+}: {
+  currentColorId: string;
+  onColorChange: (colorId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = getColor(currentColorId);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label={`Change color, current: ${current.name}`}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1 rounded-full p-0.5 focus:outline-none focus:ring-2 focus:ring-white/60"
+      >
+        <span
+          className="inline-block w-3.5 h-3.5 rounded-full flex-shrink-0 ring-2 ring-white/60"
+          style={{ backgroundColor: current.strongFill }}
+        />
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Pick a color"
+          className="absolute left-0 top-full mt-1.5 z-10 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg p-2 flex flex-wrap gap-1.5"
+          style={{ minWidth: "7rem" }}
+        >
+          {CLASS_COLORS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              aria-label={c.name}
+              aria-pressed={c.id === currentColorId}
+              onClick={() => { onColorChange(c.id); setOpen(false); }}
+              className="w-5 h-5 rounded-full focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-gray-400"
+              style={{
+                backgroundColor: c.strongFill,
+                boxShadow: c.id === currentColorId ? `0 0 0 2px white, 0 0 0 4px ${c.stroke}` : undefined,
+              }}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 /**
  * Grid detection using OpenCV.js.
  * Uses adaptive thresholding, morphological closing/opening, projection,
- * coordinate clustering, and a Hough fallback.
+ * coordinate clustering, structural verification, and a Hough fallback.
  */
 
 import type {
@@ -10,9 +10,6 @@ import type {
   GridDetectionOptions,
   GridDetectionResult,
   GridStatus,
-  StructuralGridLine,
-  VerticalInferenceDiagnostics,
-  InferredLineAttempt,
 } from "@/src/types";
 
 export const DEFAULT_DETECTION_OPTIONS: GridDetectionOptions = {
@@ -21,9 +18,12 @@ export const DEFAULT_DETECTION_OPTIONS: GridDetectionOptions = {
   horizontalKernelDivisor: 20,
   verticalKernelDivisor: 20,
   minimumHorizontalLengthRatio: 0.2,
+  // Keep morphology permissive enough to retain faint genuine boundaries.
+  // A later spacing pass removes at most one obvious internal class edge.
   minimumVerticalLengthRatio: 0.2,
   coordinateMergeTolerance: 6,
-  // Vertical-gap inference defaults
+  // Vertical-gap inference defaults. Inference remains disabled in this file;
+  // these values are preserved for compatibility with GridDetectionOptions.
   missingLineGapMinRatio: 1.65,
   missingLineGapMaxRatio: 2.35,
   missingLineSearchRadius: 12,
@@ -39,6 +39,14 @@ const MINIMUM_VERTICAL_COVERAGE_RATIO = 0.12;
 const MINIMUM_CONFIDENT_HORIZONTAL_LINES = 5;
 const MINIMUM_CONFIDENT_VERTICAL_LINES = 6;
 
+const MINIMUM_STRUCTURAL_INTERSECTION_RATIO = 0.35;
+const MINIMUM_COMBINED_VERTICAL_RUN_RATIO = 0.35;
+const MINIMUM_COMBINED_VERTICAL_COVERAGE_RATIO = 0.2;
+const VERTICAL_SAMPLE_RADIUS = 2;
+const MINIMUM_NORMAL_COLUMN_GAP_RATIO = 0.62;
+const MAXIMUM_NORMAL_COLUMN_GAP_RATIO = 1.45;
+const MAXIMUM_SPACING_REMOVAL_PASSES = 1;
+
 const HOUGH_THRESHOLD = 40;
 const HOUGH_MIN_LINE_LENGTH_RATIO = 0.15;
 const HOUGH_MAX_LINE_GAP = 25;
@@ -46,6 +54,21 @@ const HOUGH_ANGLE_TOLERANCE = 12;
 
 const H_LINE_COLOR = [0, 200, 0, 255] as const;
 const V_LINE_COLOR = [200, 0, 0, 255] as const;
+
+interface ColumnEvidence {
+  x: number;
+  foregroundCount: number;
+  coverageRatio: number;
+  longestRun: number;
+  longestRunRatio: number;
+  intersectionCount: number;
+  intersectionRatio: number;
+}
+
+interface VerifiedColumnEvidence extends ColumnEvidence {
+  accepted: boolean;
+  reasons: string[];
+}
 
 export function detectGrid(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -139,10 +162,11 @@ export function detectGrid(
       height
     );
 
-    // Join small breaks before extracting vertical structures.
+    // Use a less aggressive closing kernel than 3x9. A tall kernel can join
+    // dashed class-box borders and make them appear to be full grid columns.
     const verticalClosed = register(new cv.Mat());
     const verticalCloseKernel = register(
-      cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 9))
+      cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 5))
     );
     cv.morphologyEx(
       binary,
@@ -209,6 +233,39 @@ export function detectGrid(
       scaledMergeTolerance
     );
 
+    const timetableTop = mergedHorizontalCoordinates[0] ?? 0;
+    const timetableBottom =
+      mergedHorizontalCoordinates[mergedHorizontalCoordinates.length - 1] ??
+      height - 1;
+
+    const verifiedVerticalEvidence = verifyVerticalCoordinates(
+      verticalMask,
+      mergedVerticalCoordinates,
+      mergedHorizontalCoordinates,
+      timetableTop,
+      timetableBottom,
+      options.minimumVerticalLengthRatio,
+      MINIMUM_VERTICAL_COVERAGE_RATIO
+    );
+
+    const verifiedVerticalCoordinates = verifiedVerticalEvidence
+      .filter((candidate) => candidate.accepted)
+      .map((candidate) => candidate.x);
+
+    const spacingFilteredVerticalCoordinates =
+      removeFalseVerticalsBySpacing(
+        mergedVerticalCoordinates,
+        verifiedVerticalEvidence
+      );
+
+    // Structural verification is retained for diagnostics, but faint genuine
+    // lines may fail it. Use the permissive merged set as the source and remove
+    // at most one obvious spacing anomaly.
+    const structuralVerticalCoordinates =
+      spacingFilteredVerticalCoordinates.length >= 2
+        ? spacingFilteredVerticalCoordinates
+        : mergedVerticalCoordinates;
+
     console.log(
       "[Grid Detection] Raw horizontal candidate rows:",
       rawHorizontalCoordinates.length
@@ -222,8 +279,35 @@ export function detectGrid(
       mergedHorizontalCoordinates.length
     );
     console.log(
-      "[Grid Detection] Merged vertical lines:",
-      mergedVerticalCoordinates.length
+      "[Grid Detection] Merged vertical coordinates:",
+      mergedVerticalCoordinates
+    );
+    console.log(
+      "[Grid Detection] Verified vertical coordinates:",
+      verifiedVerticalCoordinates
+    );
+    console.log(
+      "[Grid Detection] Spacing-filtered vertical coordinates:",
+      spacingFilteredVerticalCoordinates
+    );
+    console.log(
+      "[Grid Detection] Vertical gaps before spacing filter:",
+      calculateGaps(verifiedVerticalCoordinates)
+    );
+    console.log(
+      "[Grid Detection] Vertical gaps after spacing filter:",
+      calculateGaps(spacingFilteredVerticalCoordinates)
+    );
+    console.table(
+      verifiedVerticalEvidence.map((candidate) => ({
+        x: candidate.x,
+        accepted: candidate.accepted,
+        coverage: candidate.coverageRatio.toFixed(3),
+        longestRun: candidate.longestRunRatio.toFixed(3),
+        intersections: candidate.intersectionCount,
+        intersectionRatio: candidate.intersectionRatio.toFixed(3),
+        reasons: candidate.reasons.join("; "),
+      }))
     );
 
     let horizontalLines: DetectedLine[];
@@ -232,7 +316,7 @@ export function detectGrid(
 
     const morphologyHasMinimumEvidence =
       mergedHorizontalCoordinates.length >= 2 &&
-      mergedVerticalCoordinates.length >= 2;
+      structuralVerticalCoordinates.length >= 2;
 
     if (morphologyHasMinimumEvidence) {
       method = "morphology";
@@ -242,11 +326,11 @@ export function detectGrid(
         x2: width - 1,
         y2: y,
       }));
-      verticalLines = mergedVerticalCoordinates.map((x) => ({
+      verticalLines = structuralVerticalCoordinates.map((x) => ({
         x1: x,
-        y1: 0,
+        y1: timetableTop,
         x2: x,
-        y2: height - 1,
+        y2: timetableBottom,
       }));
     } else {
       method = "hough-fallback";
@@ -461,15 +545,282 @@ function projectCols(
     }
 
     const coverageRatio = foregroundCount / effectiveHeight;
+    const longestRunRatio = longestRun / effectiveHeight;
+    const strongContinuousLine = longestRun >= minimumRunLength;
+    const strongDistributedCoverage = coverageRatio >= minimumCoverageRatio;
+    const moderateCombinedEvidence =
+      longestRunRatio >= MINIMUM_COMBINED_VERTICAL_RUN_RATIO &&
+      coverageRatio >= MINIMUM_COMBINED_VERTICAL_COVERAGE_RATIO;
+
     if (
-      longestRun >= minimumRunLength ||
-      coverageRatio >= minimumCoverageRatio
+      strongContinuousLine ||
+      strongDistributedCoverage ||
+      moderateCombinedEvidence
     ) {
       acceptedColumns.push(x);
     }
   }
 
   return acceptedColumns;
+}
+
+function verifyVerticalCoordinates(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  verticalMask: any,
+  coordinates: number[],
+  horizontalCoordinates: number[],
+  top: number,
+  bottom: number,
+  minimumRunRatio: number,
+  minimumCoverageRatio: number
+): VerifiedColumnEvidence[] {
+  return coordinates.map((x) => {
+    const evidence = measureColumnEvidence(
+      verticalMask,
+      x,
+      horizontalCoordinates,
+      top,
+      bottom
+    );
+
+    const strongRun = evidence.longestRunRatio >= minimumRunRatio;
+    const strongCoverage = evidence.coverageRatio >= minimumCoverageRatio;
+    const strongIntersections =
+      evidence.intersectionCount >= 3 &&
+      evidence.intersectionRatio >= MINIMUM_STRUCTURAL_INTERSECTION_RATIO;
+    const moderateCombinedEvidence =
+      evidence.longestRunRatio >= MINIMUM_COMBINED_VERTICAL_RUN_RATIO &&
+      evidence.coverageRatio >= MINIMUM_COMBINED_VERTICAL_COVERAGE_RATIO &&
+      strongIntersections;
+
+    const accepted =
+      (strongRun && strongIntersections) ||
+      (strongCoverage && strongIntersections) ||
+      moderateCombinedEvidence;
+
+    const reasons: string[] = [];
+    if (strongRun) reasons.push("strong continuous vertical run");
+    if (strongCoverage) reasons.push("strong vertical coverage");
+    if (strongIntersections) reasons.push("intersects many horizontal lines");
+    if (!strongRun) reasons.push("continuous run below threshold");
+    if (!strongCoverage) reasons.push("coverage below threshold");
+    if (!strongIntersections) reasons.push("too few horizontal intersections");
+
+    return {
+      ...evidence,
+      accepted,
+      reasons,
+    };
+  });
+}
+
+function measureColumnEvidence(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mask: any,
+  x: number,
+  horizontalCoordinates: number[],
+  top: number,
+  bottom: number
+): ColumnEvidence {
+  const data: Uint8Array = mask.data;
+  const rowCount = mask.rows;
+  const columnCount = mask.cols;
+  const startY = clamp(Math.floor(top), 0, rowCount - 1);
+  const endY = clamp(Math.ceil(bottom), startY, rowCount - 1);
+  const span = Math.max(1, endY - startY + 1);
+
+  let foregroundCount = 0;
+  let longestRun = 0;
+  let currentRun = 0;
+
+  for (let y = startY; y <= endY; y++) {
+    let foregroundAtRow = false;
+
+    for (
+      let sampleX = Math.max(0, x - VERTICAL_SAMPLE_RADIUS);
+      sampleX <= Math.min(columnCount - 1, x + VERTICAL_SAMPLE_RADIUS);
+      sampleX++
+    ) {
+      if (data[y * columnCount + sampleX] > 0) {
+        foregroundAtRow = true;
+        break;
+      }
+    }
+
+    if (foregroundAtRow) {
+      foregroundCount++;
+      currentRun++;
+      longestRun = Math.max(longestRun, currentRun);
+    } else {
+      currentRun = 0;
+    }
+  }
+
+  const relevantHorizontalCoordinates = horizontalCoordinates.filter(
+    (y) => y >= startY && y <= endY
+  );
+
+  const intersectionCount = countHorizontalIntersections(
+    mask,
+    x,
+    relevantHorizontalCoordinates,
+    VERTICAL_SAMPLE_RADIUS
+  );
+
+  return {
+    x,
+    foregroundCount,
+    coverageRatio: foregroundCount / span,
+    longestRun,
+    longestRunRatio: longestRun / span,
+    intersectionCount,
+    intersectionRatio:
+      relevantHorizontalCoordinates.length > 0
+        ? intersectionCount / relevantHorizontalCoordinates.length
+        : 0,
+  };
+}
+
+function countHorizontalIntersections(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mask: any,
+  x: number,
+  horizontalCoordinates: number[],
+  radius: number
+): number {
+  const data: Uint8Array = mask.data;
+  const rowCount = mask.rows;
+  const columnCount = mask.cols;
+  let intersectionCount = 0;
+
+  for (const y of horizontalCoordinates) {
+    let found = false;
+
+    for (let offsetY = -radius; offsetY <= radius && !found; offsetY++) {
+      const sampleY = y + offsetY;
+      if (sampleY < 0 || sampleY >= rowCount) continue;
+
+      for (let offsetX = -radius; offsetX <= radius; offsetX++) {
+        const sampleX = x + offsetX;
+        if (sampleX < 0 || sampleX >= columnCount) continue;
+
+        if (data[sampleY * columnCount + sampleX] > 0) {
+          found = true;
+          break;
+        }
+      }
+    }
+
+    if (found) intersectionCount++;
+  }
+
+  return intersectionCount;
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+function calculateGaps(coordinates: number[]): number[] {
+  const sorted = [...coordinates].sort((a, b) => a - b);
+  return sorted
+    .slice(1)
+    .map((coordinate, index) => coordinate - sorted[index]);
+}
+
+function calculateTypicalScheduleGap(coordinates: number[]): number {
+  const gaps = calculateGaps(coordinates);
+  if (gaps.length === 0) return 0;
+
+  // The first gap may be the narrower time-axis column. Exclude it when
+  // enough schedule-column gaps are available.
+  const scheduleGaps = gaps.length >= 4 ? gaps.slice(1) : gaps;
+  return median(scheduleGaps);
+}
+
+function removeFalseVerticalsBySpacing(
+  coordinates: number[],
+  _evidence: VerifiedColumnEvidence[]
+): number[] {
+  let filtered = [...coordinates].sort((a, b) => a - b);
+
+  for (let pass = 0; pass < MAXIMUM_SPACING_REMOVAL_PASSES; pass++) {
+    if (filtered.length < 4) break;
+
+    const typicalGap = calculateTypicalScheduleGap(filtered);
+    if (typicalGap <= 0) break;
+
+    const gaps = calculateGaps(filtered);
+
+    // The first interval may be the narrower time-axis column, so do not use
+    // that interval to decide that an internal schedule boundary is false.
+    const firstCheckedGapIndex = gaps.length >= 4 ? 1 : 0;
+    let suspiciousCoordinateIndex = -1;
+
+    for (
+      let gapIndex = firstCheckedGapIndex;
+      gapIndex < gaps.length - 1;
+      gapIndex++
+    ) {
+      const leftGap = gaps[gapIndex];
+      const rightGap = gaps[gapIndex + 1];
+      const combinedGap = leftGap + rightGap;
+
+      const bothTooNarrow =
+        leftGap < typicalGap * MINIMUM_NORMAL_COLUMN_GAP_RATIO &&
+        rightGap < typicalGap * MINIMUM_NORMAL_COLUMN_GAP_RATIO;
+
+      const combinedLooksLikeOneColumn =
+        combinedGap >= typicalGap * MINIMUM_NORMAL_COLUMN_GAP_RATIO &&
+        combinedGap <= typicalGap * MAXIMUM_NORMAL_COLUMN_GAP_RATIO;
+
+      if (bothTooNarrow && combinedLooksLikeOneColumn) {
+        // The coordinate shared by two narrow gaps is the probable internal
+        // class-box border. Remove only that coordinate, never its neighbors.
+        suspiciousCoordinateIndex = gapIndex + 1;
+        break;
+      }
+    }
+
+    if (
+      suspiciousCoordinateIndex <= 0 ||
+      suspiciousCoordinateIndex >= filtered.length - 1
+    ) {
+      break;
+    }
+
+    const removedCoordinate = filtered[suspiciousCoordinateIndex];
+    const previousCoordinate = filtered[suspiciousCoordinateIndex - 1];
+    const nextCoordinate = filtered[suspiciousCoordinateIndex + 1];
+
+    console.warn(
+      '[Grid Detection] Removed probable internal class boundary:',
+      {
+        coordinate: removedCoordinate,
+        typicalGap,
+        leftGap: removedCoordinate - previousCoordinate,
+        rightGap: nextCoordinate - removedCoordinate,
+        combinedGap: nextCoordinate - previousCoordinate,
+      }
+    );
+
+    filtered = filtered.filter(
+      (_, index) => index !== suspiciousCoordinateIndex
+    );
+  }
+
+  return filtered;
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(maximum, Math.max(minimum, value));
 }
 
 function clusterCoordinates(coordinates: number[], tolerance: number): number[] {

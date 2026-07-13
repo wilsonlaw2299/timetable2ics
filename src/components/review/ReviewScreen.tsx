@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useCallback, useRef, useState } from "react";
 import { ClassColorToolbar } from "./ClassColorToolbar";
 import { GridPaintingArea } from "./GridPaintingArea";
 import { ClassCards } from "./ClassCards";
@@ -32,6 +32,7 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
 
   const {
     cells,
+    setCells,
     undo,
     redo,
     clearAll,
@@ -54,6 +55,19 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
     imgRef,
     image.width,
     image.height
+  );
+
+  // Change the color of all cells belonging to a group
+  const changeGroupColor = useCallback(
+    (groupId: string, colorId: string) => {
+      const group = classGroups.find((g) => g.id === groupId);
+      if (!group) return;
+      const cellIdSet = new Set(group.cellIds);
+      setCells((prev) =>
+        prev.map((c) => (cellIdSet.has(c.id) ? { ...c, colorId } : c))
+      );
+    },
+    [classGroups, setCells]
   );
 
   // ── Weekday mapping ────────────────────────────────────────────────────────
@@ -216,6 +230,7 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
           <GridPaintingArea
             image={image}
             cells={cells}
+            classGroups={classGroups}
             activeColorId={activeColorId}
             activeTool={activeTool}
             onPointerDown={onPointerDown}
@@ -241,6 +256,7 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
               onFieldChange={updateField}
               onRetryOcr={retryOcr}
               onWeekdayChange={setWeekday}
+              onColorChange={changeGroupColor}
             />
           </div>
         </>

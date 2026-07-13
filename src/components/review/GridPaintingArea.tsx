@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { getColor } from "@/src/lib/timetable/classColors";
-import type { TimetableCell, UploadedImage } from "@/src/types";
+import type { ClassGroup, TimetableCell, UploadedImage } from "@/src/types";
 
 interface GridPaintingAreaProps {
   image: UploadedImage;
   cells: TimetableCell[];
+  classGroups: ClassGroup[];
   activeColorId: string;
   activeTool: "paint" | "erase";
   onPointerDown: (cellId: string, colorId: string | null) => void;
@@ -18,6 +19,7 @@ interface GridPaintingAreaProps {
 export function GridPaintingArea({
   image,
   cells,
+  classGroups,
   activeColorId,
   activeTool,
   onPointerDown,
@@ -122,6 +124,31 @@ export function GridPaintingArea({
                 }
               }}
             />
+          );
+        })}
+
+        {/* Class number labels — rendered on top of painted cells, non-interactive */}
+        {classGroups.map((group, index) => {
+          const color = getColor(group.colorId);
+          const fontSize = Math.max(18, Math.min(48, group.height * 0.4));
+          const cx = group.x + group.width / 2;
+          const cy = group.y + group.height / 2;
+          return (
+            <text
+              key={`label-${group.id}`}
+              x={cx}
+              y={cy}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={fontSize}
+              fontWeight="700"
+              fill={color.textColor ?? color.stroke}
+              fillOpacity={0.7}
+              style={{ pointerEvents: "none", userSelect: "none" }}
+              aria-hidden="true"
+            >
+              {index + 1}
+            </text>
           );
         })}
       </svg>

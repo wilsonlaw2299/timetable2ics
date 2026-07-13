@@ -14,6 +14,7 @@ interface ClassCardsProps {
   ) => void;
   onRetryOcr: (recordId: string) => void;
   onWeekdayChange: (columnIndex: number, weekday: WeekdayName | null) => void;
+  onColorChange: (groupId: string, colorId: string) => void;
 }
 
 export function ClassCards({
@@ -23,6 +24,7 @@ export function ClassCards({
   onFieldChange,
   onRetryOcr,
   onWeekdayChange,
+  onColorChange,
 }: ClassCardsProps) {
   if (classGroups.length === 0) {
     return (
@@ -53,6 +55,7 @@ export function ClassCards({
             onFieldChange={onFieldChange}
             onRetryOcr={onRetryOcr}
             onWeekdayChange={onWeekdayChange}
+            onColorChange={onColorChange}
           />
         );
       })}
