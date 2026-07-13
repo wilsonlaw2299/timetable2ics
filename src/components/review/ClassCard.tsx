@@ -294,9 +294,11 @@ function VenueField({
             }}
             className="flex-[1_1_5rem] min-w-0 text-sm px-1.5 py-1 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
           >
-            <option value={SENTINEL_KEEP}>Suggestions…</option>
-            {venueCandidates.map((c) => (
-              <option key={`${c.value}-${c.sourcePart}`} value={c.value}>
+            {venueCandidates.map((c, index) => (
+              <option
+                key={`${c.value}-${c.sourcePart}-${index}`}
+                value={c.value}
+              >
                 {c.value} ({Math.round(c.finalScore * 100)}%)
               </option>
             ))}
