@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { UploadZone } from "@/src/components/UploadZone";
 import { ImagePreview } from "@/src/components/ImagePreview";
 import { useImageUpload } from "@/src/hooks/useImageUpload";
@@ -58,6 +59,21 @@ export function UploadScreen({ onImageReady }: UploadScreenProps) {
               {error}
             </p>
           )}
+          <div className="w-full max-w-2xl rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40 p-4">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-1">📐 Before uploading, please make sure your image:</p>
+            <ul className="list-disc list-inside text-sm text-amber-700 dark:text-amber-400 space-y-0.5 mb-3">
+              <li>Is <strong>cropped to the table area only</strong> — remove any surrounding UI or chrome</li>
+              <li>Is in the <strong>correct upright orientation</strong> — rotate if needed before uploading</li>
+            </ul>
+            <p className="text-xs text-amber-600 dark:text-amber-500 font-medium mb-2">Example of a good input image:</p>
+            <Image
+              src="/example.png"
+              alt="Example timetable screenshot cropped to table area in correct orientation"
+              width={800}
+              height={400}
+              className="w-full rounded-lg border border-amber-200 dark:border-amber-800 object-contain"
+            />
+          </div>
         </>
       )}
     </section>

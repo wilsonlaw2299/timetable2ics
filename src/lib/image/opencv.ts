@@ -54,8 +54,25 @@ function loadScript(): Promise<void> {
     const existing = document.querySelector("script[data-opencv]");
     if (existing) {
       // Script was already injected (e.g. React Strict Mode double-mount).
-      // Resolve immediately — window.cv will be set by the time we check.
-      resolve();
+      // If window.cv is already set the script has fully executed — resolve
+      // immediately. Otherwise wait for the load event on the existing tag.
+      if (window.cv !== undefined) {
+        resolve();
+      } else {
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener(
+          "error",
+          () => {
+            scriptPromise = null;
+            reject(
+              new Error(
+                `Failed to load ${OPENCV_URL}. Make sure public/opencv.js exists.`
+              )
+            );
+          },
+          { once: true }
+        );
+      }
       return;
     }
 
