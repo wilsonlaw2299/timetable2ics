@@ -21,6 +21,7 @@ jobs:
 
     env:
       NEXT_PUBLIC_BASE_PATH: /timetable2ics
+      NEXT_PUBLIC_GA_MEASUREMENT_ID: G-SM045JHYRM
 
     steps:
       - name: Check out repository
