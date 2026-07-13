@@ -6,6 +6,8 @@ import { ImagePreview } from "@/src/components/ImagePreview";
 import { useImageUpload } from "@/src/hooks/useImageUpload";
 import type { UploadedImage } from "@/src/types";
 
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
 interface UploadScreenProps {
   onImageReady: (image: UploadedImage) => void;
 }
@@ -67,7 +69,7 @@ export function UploadScreen({ onImageReady }: UploadScreenProps) {
             </ul>
             <p className="text-xs text-amber-600 dark:text-amber-500 font-medium mb-2">Example of a good input image:</p>
             <Image
-              src="/example.png"
+              src={`${BASE_PATH}/example.png`}
               alt="Example timetable screenshot cropped to table area in correct orientation"
               width={800}
               height={400}

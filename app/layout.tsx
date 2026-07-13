@@ -15,9 +15,6 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Timetable2ICS",
   description: "Convert university timetable screenshots to .ics calendar files, entirely in your browser.",
-  icons: {
-    icon: "/icon.png",
-  },
 };
 
 export default function RootLayout({
