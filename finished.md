@@ -4,6 +4,84 @@
 
 ---
 
+### 2026-07-14 — Review State Persistence
+
+Task: All Review state survives Review → Export → Review navigation. 22 tests added (total 209).
+
+**Problem:** `ReviewScreen`'s local hook state (painted cells, class records, weekday mappings, active color/tool) was garbage-collected on unmount (navigating to Export). Returning to Review reset everything.
+
+**Architecture:** Lift all Review state into a `ReviewDraft` object in `page.tsx`. Hooks accept optional `(externalState, externalSetState)` params and use parent state when provided. `ReviewScreen` creates functional-updater wrapper setters that propagate up via `onReviewDraftChange`.
+
+**Key design decisions:**
+- OCR re-run guard: `useClassOcr` effect skips a group if `record.lastProcessedRevision === group.revision` — restored records never re-trigger OCR
+- Weekday init guard: `initializedRef.current = !!reviewDraft?.weekdayInitialized` — header OCR is skipped on remount when `weekdayInitialized: true`
+- Undo/redo stacks remain `useRef` — they reset on unmount (acceptable; cross-step undo was never promised)
+- `handleDetectionContinue` in `page.tsx` reuses an existing draft when `(sourceImageId, detectionRevision)` matches; creates a fresh blank draft otherwise
+- `handleImageReady` resets both `reviewDraft` and `exportState` to `null` on new upload
+
+**Modified files:**
+- `src/types/index.ts` — added `ReviewDraft` interface
+- `src/hooks/useGridPainting.ts` — optional `externalCells` + `externalSetCells` params
+- `src/hooks/useClassOcr.ts` — optional `externalRecords` + `externalSetRecords` params
+- `src/hooks/useWeekdayMappings.ts` — `seedMappings?` param + skip-initial-mount reset pattern (`prevImageKeyRef`)
+- `src/components/review/ReviewScreen.tsx` — new props `reviewDraft` + `onReviewDraftChange`, all state externalised; old duplicate body removed
+- `app/page.tsx` — `ReviewDraft` state, `makeInitialDraft`, `detectionRevisionKey`, `handleDetectionContinue`, `handleReviewDraftChange`
+
+**New files:**
+- `tests/review-persistence.test.ts` — 22 tests (T01–T20 + 2 bonus)
+
+Build: ✅ `npx tsc --noEmit` — clean
+Tests: ✅ 209 tests pass (187 previous + 22 new)
+
+---
+
+### 2026-07-13 — Export Builder: 5 Post-Ship Fixes
+
+Task: Fix 5 user-reported issues in the export builder and add 25 tests.
+
+**Fix 1 — YYYY/MM/DD date display**
+All date labels in `RecurrenceEditor` (date pills) and `TermControls` (term start/end, holiday rows) now show `formatDateForDisplay()` output (`YYYY/MM/DD`) alongside the native `<input type="date">` element. Pure string manipulation — no `Date` objects, no timezone shift.
+
+**Fix 2 — Field mapping sync checkbox**
+`FieldMappingBuilder` gained `syncToAll: boolean` + `onSyncChange` props. A checkbox renders above the slots when `onSyncChange` is provided. `ExportState` gained `syncFieldMappingToAllEvents: boolean` (default `true`). When sync is on, every `setFieldMapping` call regenerates `generatedTitle / generatedLocation / generatedDescription` on all events.
+
+**Fix 3 — Field mapping → EventEditor data flow**
+`ExportEvent` now carries pre-computed `generatedTitle / generatedLocation / generatedDescription` fields. `EventEditor` receives `fieldMapping` + `onRegenerate` props and uses `event.generatedTitle ?? ""` as display values. A ↺ Regen button lets the user re-derive fields from the current mapping. `EventEditor`'s `useEffect` depends on the full event object so mapping-driven updates propagate without reopening the panel. Both the desktop side-panel and the mobile bottom-sheet `EventEditor` calls were updated.
+
+**Fix 4 — Mobile chip reorder arrows**
+`FieldMappingBuilder` chips inside a slot now show ↑/↓ buttons (disabled at boundaries). `moveChipUp` / `moveChipDown` helpers swap adjacent items in the chip array and call `onChange`.
+
+**Fix 5 — Preserve Review/Export state on navigation**
+`ExportState` ownership was lifted from `useExportState` internal to `app/page.tsx`. `handleReviewContinue` checks whether the incoming record IDs match the existing state; if they do, the state is preserved. `useExportState` now accepts `(externalState, onStateChange)` instead of building state internally. `ExportScreen` props updated accordingly.
+
+**Supporting changes:**
+- `src/lib/calendar/dateFormat.ts` (new) — `formatDateForDisplay(iso)` and `normalizeDateInput(raw)`
+- `src/lib/calendar/icsExport.ts` — uses `event.titleOverride ?? event.generatedTitle` (pre-computed) instead of re-deriving from mapping at export time
+- `src/components/export/ScheduleView.tsx` — `buildEventTitle` updated to use `event.generatedTitle`; `buildFieldValue` helper and `FieldMapping` import removed
+- `vitest.config.ts` (new) — adds `@/` path alias resolution so `tests/export.test.ts` can import from `src/`
+
+**New files:**
+- `src/lib/calendar/dateFormat.ts`
+- `tests/export.test.ts` (25 tests)
+- `vitest.config.ts`
+
+**Modified files:**
+- `src/types/export.ts` — `ExportEvent` + `ExportState`
+- `src/hooks/useExportState.ts` — new signature, `buildMappedValue`, `applyMappingToEvent`, `createInitialExportState` exported
+- `app/page.tsx` — lifted `ExportState`, state-preservation logic
+- `src/components/export/ExportScreen.tsx` — new props, desktop + mobile panels updated
+- `src/components/export/FieldMappingBuilder.tsx` — sync checkbox, ↑/↓ chip buttons
+- `src/components/export/EventEditor.tsx` — `fieldMapping` + `onRegenerate` props, ↺ Regen button, `useEffect([event])` dep
+- `src/components/export/RecurrenceEditor.tsx` — date-pill display
+- `src/components/export/TermControls.tsx` — term date + holiday date display
+- `src/lib/calendar/icsExport.ts` — pre-computed field values
+- `src/components/export/ScheduleView.tsx` — pre-computed field values
+
+Build: ✅ `npx tsc --noEmit` — clean
+Tests: ✅ 187 tests pass (162 original + 25 new)
+
+---
+
 ### 2026-07-13 — Phase 3: Export Builder
 
 Task: Build a complete Google Calendar Schedule-style export builder.

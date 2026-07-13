@@ -7,6 +7,10 @@
  * - After OCR_DEBOUNCE_MS of inactivity, enqueues OCR for stale groups.
  * - Applies OCR results only when the group revision still matches.
  * - Never overwrites user-edited fields (dirty === true).
+ *
+ * When externalRecords + externalSetRecords are provided the hook operates on
+ * that external state — enabling records to be lifted to a parent and survive
+ * ReviewScreen unmounting.
  */
 
 "use client";
@@ -45,9 +49,15 @@ export function useClassOcr(
   classGroups: ClassGroup[],
   imageRef: React.RefObject<HTMLImageElement | null>,
   imageWidth: number,
-  imageHeight: number
+  imageHeight: number,
+  externalRecords?: ClassRecord[],
+  externalSetRecords?: React.Dispatch<React.SetStateAction<ClassRecord[]>>
 ) {
-  const [records, setRecords] = useState<ClassRecord[]>([]);
+  // Internal state used only when no external state is provided
+  const [internalRecords, internalSetRecords] = useState<ClassRecord[]>([]);
+  const records = externalRecords ?? internalRecords;
+  const setRecords = externalSetRecords ?? internalSetRecords;
+
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sync records with groups whenever groups change

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useCallback, useRef, useState } from "react";
+import { useEffect, useMemo, useCallback, useRef } from "react";
 import { ClassColorToolbar } from "./ClassColorToolbar";
 import { GridPaintingArea } from "./GridPaintingArea";
 import { ClassCards } from "./ClassCards";
@@ -9,28 +9,72 @@ import { useClassGroups } from "@/src/hooks/useClassGroups";
 import { useClassOcr } from "@/src/hooks/useClassOcr";
 import { useWeekdayMappings } from "@/src/hooks/useWeekdayMappings";
 import { createGridCells } from "@/src/lib/timetable/createGridCells";
-import { DEFAULT_COLOR_ID } from "@/src/lib/timetable/classColors";
 import {
   buildColumnBoundaries,
   detectWeekdayColumns,
 } from "@/src/lib/timetable/weekdayDetection";
-import type { ClassGroup, ClassRecord, GridDetectionResult, UploadedImage, WeekdayColumnMapping } from "@/src/types";
+import type {
+  ClassGroup,
+  ClassRecord,
+  GridDetectionResult,
+  ReviewDraft,
+  TimetableCell,
+  UploadedImage,
+  WeekdayColumnMapping,
+} from "@/src/types";
 
 interface ReviewScreenProps {
   image: UploadedImage;
   detectionResult: GridDetectionResult;
   onBack: () => void;
   onContinue?: (records: ClassRecord[], mappingByColumn: Map<number, WeekdayColumnMapping>) => void;
+  /** Persisted draft from page.tsx. null = first visit; provide to restore after navigation. */
+  reviewDraft: ReviewDraft | null;
+  /** Called whenever any reviewable state changes — keeps page.tsx in sync. */
+  onReviewDraftChange: (patch: Partial<ReviewDraft>) => void;
 }
 
-export function ReviewScreen({ image, detectionResult, onBack, onContinue }: ReviewScreenProps) {
-  const [initialCells] = useState(() =>
-    createGridCells(detectionResult.horizontalLines, detectionResult.finalVerticalLines)
+export function ReviewScreen({
+  image,
+  detectionResult,
+  onBack,
+  onContinue,
+  reviewDraft,
+  onReviewDraftChange,
+}: ReviewScreenProps) {
+  // ── Stable initial cells ───────────────────────────────────────────────────
+  // Computed once per mount. When a draft exists we use its cells; otherwise
+  // run createGridCells. The ref means we never recompute on re-renders.
+  const initialCellsRef = useRef<TimetableCell[] | null>(null);
+  if (initialCellsRef.current === null) {
+    initialCellsRef.current =
+      reviewDraft?.cells.length
+        ? reviewDraft.cells
+        : createGridCells(detectionResult.horizontalLines, detectionResult.finalVerticalLines);
+  }
+  const initialCells = initialCellsRef.current;
+
+  // ── External cells state (lifted to page.tsx via draft) ───────────────────
+  // page.tsx passes reviewDraft?.cells; we also need a setter that propagates
+  // back up. We use refs to let useGridPainting functional updates work.
+  const externalCellsRef = useRef<TimetableCell[]>(initialCells);
+  if (reviewDraft?.cells.length) {
+    // Keep ref in sync with prop on each render
+    externalCellsRef.current = reviewDraft.cells;
+  }
+
+  const externalSetCells: React.Dispatch<React.SetStateAction<TimetableCell[]>> = useCallback(
+    (action) => {
+      const next =
+        typeof action === "function" ? action(externalCellsRef.current) : action;
+      externalCellsRef.current = next;
+      onReviewDraftChange({ cells: next });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onReviewDraftChange]
   );
 
-  const [activeColorId, setActiveColorId] = useState(DEFAULT_COLOR_ID);
-  const [activeTool, setActiveTool] = useState<"paint" | "erase">("paint");
-
+  // ── Grid painting ─────────────────────────────────────────────────────────
   const {
     cells,
     setCells,
@@ -43,19 +87,58 @@ export function ReviewScreen({ image, detectionResult, onBack, onContinue }: Rev
     onPointerEnter,
     onPointerUp,
     onDoubleClick,
-  } = useGridPainting(initialCells);
+  } = useGridPainting(
+    initialCells,
+    reviewDraft ? externalCellsRef.current : undefined,
+    reviewDraft ? externalSetCells : undefined
+  );
 
+  // ── Class groups ──────────────────────────────────────────────────────────
   const prevGroupsRef = useRef<ClassGroup[]>([]);
   const classGroups = useClassGroups(cells, prevGroupsRef.current);
   prevGroupsRef.current = classGroups;
 
   const imgRef = useRef<HTMLImageElement>(null);
 
+  // ── External records state ────────────────────────────────────────────────
+  const externalRecordsRef = useRef<ClassRecord[]>(reviewDraft?.classRecords ?? []);
+  if (reviewDraft?.classRecords) {
+    externalRecordsRef.current = reviewDraft.classRecords;
+  }
+
+  const externalSetRecords: React.Dispatch<React.SetStateAction<ClassRecord[]>> = useCallback(
+    (action) => {
+      const next =
+        typeof action === "function" ? action(externalRecordsRef.current) : action;
+      externalRecordsRef.current = next;
+      onReviewDraftChange({ classRecords: next });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onReviewDraftChange]
+  );
+
+  // ── OCR ───────────────────────────────────────────────────────────────────
   const { records, updateField, retryOcr } = useClassOcr(
     classGroups,
     imgRef,
     image.width,
-    image.height
+    image.height,
+    reviewDraft ? externalRecordsRef.current : undefined,
+    reviewDraft ? externalSetRecords : undefined
+  );
+
+  // ── Active color / tool ───────────────────────────────────────────────────
+  // These are lightweight — store in draft but manage locally via callbacks
+  const activeColorId = reviewDraft?.activeColorId ?? "color-1";
+  const activeTool = reviewDraft?.activeTool ?? "paint";
+
+  const setActiveColorId = useCallback(
+    (id: string) => onReviewDraftChange({ activeColorId: id }),
+    [onReviewDraftChange]
+  );
+  const setActiveTool = useCallback(
+    (tool: "paint" | "erase") => onReviewDraftChange({ activeTool: tool }),
+    [onReviewDraftChange]
   );
 
   // Change the color of all cells belonging to a group
@@ -72,17 +155,26 @@ export function ReviewScreen({ image, detectionResult, onBack, onContinue }: Rev
   );
 
   // ── Weekday mapping ────────────────────────────────────────────────────────
-
-  // Use the image objectUrl as a stable identity key that changes only when
-  // the uploaded image changes.
   const {
     mappingByColumn: weekdayMappingByColumn,
     setWeekday,
     applyOcrMappings,
-  } = useWeekdayMappings(image.objectUrl);
+    mappings: weekdayMappings,
+  } = useWeekdayMappings(
+    image.objectUrl,
+    reviewDraft?.weekdayMappings.length ? reviewDraft.weekdayMappings : undefined
+  );
+
+  // Sync weekday mappings back to draft whenever they change
+  const prevWeekdayMappingsRef = useRef<WeekdayColumnMapping[]>([]);
+  useEffect(() => {
+    if (weekdayMappings !== prevWeekdayMappingsRef.current && weekdayMappings.length > 0) {
+      prevWeekdayMappingsRef.current = weekdayMappings;
+      onReviewDraftChange({ weekdayMappings });
+    }
+  }, [weekdayMappings, onReviewDraftChange]);
 
   // Determine the set of unique schedule column indexes from the grid cells.
-  // These are the weekdayColumnIndex values (>= 0) present in the current grid.
   const scheduleColumnIndexes = useMemo(() => {
     const seen = new Set<number>();
     for (const cell of initialCells) {
@@ -91,31 +183,27 @@ export function ReviewScreen({ image, detectionResult, onBack, onContinue }: Rev
     return Array.from(seen).sort((a, b) => a - b);
   }, [initialCells]);
 
-  // Initialize weekday mappings: first try OCR on the header row, fall back to Unassigned.
-  const initializedRef = useRef(false);
+  // Initialize weekday mappings: run header OCR only if not already done.
+  // If the draft already has weekday mappings (weekdayInitialized), skip OCR.
+  const initializedRef = useRef(!!reviewDraft?.weekdayInitialized);
   useEffect(() => {
     if (initializedRef.current || scheduleColumnIndexes.length === 0) return;
     initializedRef.current = true;
+    onReviewDraftChange({ weekdayInitialized: true });
 
-    // Build column boundaries from the vertical lines (skip col 0 = time label).
-    // finalVerticalLines are sorted by x; adjacent pairs form column boundaries.
     const xCoords = Array.from(
       new Set(detectionResult.finalVerticalLines.map((l) => l.x1))
     ).sort((a, b) => a - b);
-    // Skip the first boundary pair (col 0 = time-label col); schedule columns start at xCoords[1]
     const scheduleBoundaries = buildColumnBoundaries(xCoords).filter(
       (b) => b.columnIndex >= 1
-    ).map((b, i) => ({ ...b, columnIndex: i })); // re-index to 0-based schedule columns
+    ).map((b, i) => ({ ...b, columnIndex: i }));
 
-    // Use the header row height as the crop region for weekday detection.
-    // The first two horizontal lines bound the header row.
     const yCoords = Array.from(
       new Set(detectionResult.horizontalLines.map((l) => l.y1))
     ).sort((a, b) => a - b);
     const headerTop = yCoords[0] ?? 0;
     const headerBottom = yCoords[1] ?? Math.round(image.height * 0.12);
 
-    // OCR the header strip and detect weekday labels
     const detectFromHeaderOcr = async () => {
       try {
         const Tesseract = await import("tesseract.js");
@@ -148,7 +236,6 @@ export function ReviewScreen({ image, detectionResult, onBack, onContinue }: Rev
 
         const detected = detectWeekdayColumns(words, scheduleBoundaries);
 
-        // Build final mappings: use detected weekday if found, else Unassigned
         const ocrByColumn = new Map(detected.map((m) => [m.columnIndex, m]));
         const initialMappings: WeekdayColumnMapping[] = scheduleColumnIndexes.map((idx) => {
           const ocr = ocrByColumn.get(idx);
@@ -163,7 +250,6 @@ export function ReviewScreen({ image, detectionResult, onBack, onContinue }: Rev
         });
         applyOcrMappings(initialMappings);
       } catch {
-        // OCR failed — fall back to all-Unassigned
         const initialMappings: WeekdayColumnMapping[] = scheduleColumnIndexes.map((idx) => ({
           columnIndex: idx,
           weekday: null,
@@ -275,3 +361,4 @@ export function ReviewScreen({ image, detectionResult, onBack, onContinue }: Rev
     </section>
   );
 }
+

@@ -3,6 +3,10 @@
  *
  * Manages TimetableCell painting state with pointer events, undo/redo, and clear.
  * Does not re-run grid detection.
+ *
+ * When externalCells + externalSetCells are provided the hook operates on that
+ * external state instead of an internal useState — enabling state to be lifted
+ * to a parent and survive ReviewScreen unmounting.
  */
 
 "use client";
@@ -28,9 +32,15 @@ interface UseGridPaintingReturn {
 }
 
 export function useGridPainting(
-  initialCells: TimetableCell[]
+  initialCells: TimetableCell[],
+  externalCells?: TimetableCell[],
+  externalSetCells?: React.Dispatch<React.SetStateAction<TimetableCell[]>>
 ): UseGridPaintingReturn {
-  const [cells, setCells] = useState<TimetableCell[]>(initialCells);
+  // Internal state used only when no external state is provided
+  const [internalCells, internalSetCells] = useState<TimetableCell[]>(initialCells);
+
+  const cells = externalCells ?? internalCells;
+  const setCells = externalSetCells ?? internalSetCells;
   const undoStack = useRef<PaintAction[][]>([]);
   const redoStack = useRef<PaintAction[][]>([]);
   const isPainting = useRef(false);

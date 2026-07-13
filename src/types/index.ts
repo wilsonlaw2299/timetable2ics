@@ -211,6 +211,33 @@ export interface ReviewState {
   activeTool: "paint" | "erase";
 }
 
+/**
+ * Persisted snapshot of the Review screen state, lifted to page.tsx so it
+ * survives ReviewScreen unmounting when the user navigates to the Export step.
+ *
+ * Initialized once per (sourceImageId, detectionRevision) pair and updated
+ * whenever the user interacts with the Review screen. Never modified by export
+ * logic. Cleared only when a new image is uploaded.
+ */
+export interface ReviewDraft {
+  /** image.objectUrl — changes only when a new image is uploaded */
+  sourceImageId: string;
+  /** Cheap content hash of GridDetectionResult to detect grid re-runs */
+  detectionRevision: string;
+  /** Current painted cells */
+  cells: TimetableCell[];
+  /** Current class records (may have OCR results and user edits) */
+  classRecords: ClassRecord[];
+  /** Current weekday column mappings */
+  weekdayMappings: WeekdayColumnMapping[];
+  /** Active color in the color toolbar */
+  activeColorId: string;
+  /** Active painting tool */
+  activeTool: "paint" | "erase";
+  /** Whether weekday OCR initialization has completed */
+  weekdayInitialized: boolean;
+}
+
 // ─── Input validation types ───────────────────────────────────────────────────
 
 export type InputValidationStatus = "idle" | "processing" | "valid" | "warning" | "invalid";

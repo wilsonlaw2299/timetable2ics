@@ -67,17 +67,25 @@ export interface UseWeekdayMappingsResult {
 
 export function useWeekdayMappings(
   /** Stable identity — changes when the uploaded image changes */
-  imageKey: string
+  imageKey: string,
+  /** Optional seed mappings — used to restore persisted state on remount */
+  seedMappings?: WeekdayColumnMapping[]
 ): UseWeekdayMappingsResult {
-  const [mappings, setMappings] = useState<WeekdayColumnMapping[]>([]);
+  const [mappings, setMappings] = useState<WeekdayColumnMapping[]>(seedMappings ?? []);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
   // Snapshot of the last OCR-produced mappings (all columns, regardless of
   // whether the user has since changed them).
   const lastOcrRef = useRef<WeekdayColumnMapping[]>([]);
 
-  // Reset everything when the image changes
+  // Track the previous imageKey so we only reset when it actually changes,
+  // not on the initial mount (which would wipe out seedMappings).
+  const prevImageKeyRef = useRef<string>(imageKey);
+
+  // Reset everything when the image changes (not on initial mount)
   useEffect(() => {
+    if (prevImageKeyRef.current === imageKey) return;
+    prevImageKeyRef.current = imageKey;
     setMappings([]);
     lastOcrRef.current = [];
     setLiveAnnouncement("");

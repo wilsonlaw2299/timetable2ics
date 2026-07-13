@@ -1,12 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { UploadScreen } from "@/src/components/UploadScreen";
 import { DetectionScreen } from "@/src/components/DetectionScreen";
 import { ReviewScreen } from "@/src/components/review/ReviewScreen";
 import { ExportScreen } from "@/src/components/export/ExportScreen";
-import type { AppStep, GridDetectionResult, UploadedImage } from "@/src/types";
+import { DEFAULT_COLOR_ID } from "@/src/lib/timetable/classColors";
+import type { AppStep, GridDetectionResult, ReviewDraft, UploadedImage } from "@/src/types";
 import type { ClassRecord, WeekdayColumnMapping } from "@/src/types";
+import type { ExportState } from "@/src/types/export";
+import { createInitialExportState } from "@/src/hooks/useExportState";
+
+/** Cheap content-hash for GridDetectionResult used to detect grid re-runs. */
+function detectionRevisionKey(result: GridDetectionResult): string {
+  return `h${result.horizontalLines.length}-v${result.finalVerticalLines.length}`;
+}
+
+/** Build the initial ReviewDraft for a new (image, detection) pair. */
+function makeInitialDraft(
+  image: UploadedImage,
+  detection: GridDetectionResult
+): ReviewDraft {
+  return {
+    sourceImageId: image.objectUrl,
+    detectionRevision: detectionRevisionKey(detection),
+    cells: [],            // ReviewScreen will call createGridCells on first mount
+    classRecords: [],
+    weekdayMappings: [],
+    activeColorId: DEFAULT_COLOR_ID,
+    activeTool: "paint",
+    weekdayInitialized: false,
+  };
+}
 
 export default function Home() {
   const [step, setStep] = useState<AppStep>("upload");
@@ -14,12 +39,64 @@ export default function Home() {
   const [detectionResult, setDetectionResult] = useState<GridDetectionResult | null>(null);
   const [exportRecords, setExportRecords] = useState<ClassRecord[]>([]);
   const [exportMappings, setExportMappings] = useState<Map<number, WeekdayColumnMapping>>(new Map());
+  // Persisted export state — survives Review ↔ Export navigation
+  const [exportState, setExportState] = useState<ExportState | null>(null);
+  // Persisted review draft — survives ReviewScreen unmount on Export navigation
+  const [reviewDraft, setReviewDraft] = useState<ReviewDraft | null>(null);
 
-  function handleImageReady(image: UploadedImage) {
+  const handleImageReady = useCallback((image: UploadedImage) => {
     setUploadedImage(image);
     setDetectionResult(null);
+    // Clear stale drafts whenever a new image is loaded
+    setReviewDraft(null);
+    setExportState(null);
     setStep("detection");
-  }
+  }, []);
+
+  const handleDetectionContinue = useCallback(
+    (result: GridDetectionResult) => {
+      setDetectionResult(result);
+      setUploadedImage((currentImage) => {
+        if (currentImage) {
+          // Initialize review draft only if the detection result changed
+          setReviewDraft((prev) => {
+            const newRevision = detectionRevisionKey(result);
+            if (
+              prev &&
+              prev.sourceImageId === currentImage.objectUrl &&
+              prev.detectionRevision === newRevision
+            ) {
+              return prev; // reuse existing draft
+            }
+            return makeInitialDraft(currentImage, result);
+          });
+        }
+        return currentImage;
+      });
+      setStep("review");
+    },
+    []
+  );
+
+  const handleReviewDraftChange = useCallback((patch: Partial<ReviewDraft>) => {
+    setReviewDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const handleReviewContinue = useCallback(
+    (records: ClassRecord[], mappings: Map<number, WeekdayColumnMapping>) => {
+      // Only rebuild export state if the timetable changed
+      const recordsChanged =
+        records.length !== exportRecords.length ||
+        records.some((r, i) => r.id !== exportRecords[i]?.id);
+      setExportRecords(records);
+      setExportMappings(mappings);
+      if (recordsChanged || exportState === null) {
+        setExportState(createInitialExportState(records, mappings));
+      }
+      setStep("export");
+    },
+    [exportRecords, exportState]
+  );
 
   const steps: { id: AppStep; label: string }[] = [
     { id: "upload", label: "Upload" },
@@ -96,11 +173,11 @@ export default function Home() {
       </nav>
 
       {/* Export step: full-width, fills remaining viewport height */}
-      {step === "export" ? (
+      {step === "export" && exportState ? (
         <div className="flex-1 flex flex-col min-h-0">
           <ExportScreen
-            classRecords={exportRecords}
-            mappingByColumn={exportMappings}
+            exportState={exportState}
+            onExportStateChange={setExportState}
             onBack={() => setStep("review")}
           />
         </div>
@@ -111,7 +188,7 @@ export default function Home() {
             <DetectionScreen
               image={uploadedImage}
               onBack={() => setStep("upload")}
-              onContinue={(result) => { setDetectionResult(result); setStep("review"); }}
+              onContinue={handleDetectionContinue}
             />
           )}
           {step === "review" && uploadedImage && detectionResult && (
@@ -119,11 +196,9 @@ export default function Home() {
               image={uploadedImage}
               detectionResult={detectionResult}
               onBack={() => setStep("detection")}
-              onContinue={(records, mappings) => {
-                setExportRecords(records);
-                setExportMappings(mappings);
-                setStep("export");
-              }}
+              onContinue={handleReviewContinue}
+              reviewDraft={reviewDraft}
+              onReviewDraftChange={handleReviewDraftChange}
             />
           )}
         </main>
@@ -137,3 +212,4 @@ export default function Home() {
     </div>
   );
 }
+
