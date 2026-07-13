@@ -8,6 +8,7 @@ out/
 # Environment files and secrets
 .env
 .env.local
+.env.*.local
 .env.development.local
 .env.test.local
 .env.production.local
@@ -32,3 +33,15 @@ coverage/
 *.tmp
 *.temp
 before-checkpoint-restore.patch
+
+# Local AI and development notes
+AGENTS.md
+CLAUDE.md
+finished.md
+.github/copilot-instructions.md
+
+# Local AI and development notes
+AGENTS.md
+CLAUDE.md
+finished.md
+.github/instruction.md
