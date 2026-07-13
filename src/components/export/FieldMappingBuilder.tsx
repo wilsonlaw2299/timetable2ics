@@ -30,6 +30,8 @@ interface FieldMappingBuilderProps {
   mapping: FieldMapping;
   exampleValues?: Partial<Record<string, string>>;
   onChange: (mapping: FieldMapping) => void;
+  syncToAll?: boolean;
+  onSyncChange?: (enabled: boolean) => void;
 }
 
 type SlotKey = keyof FieldMapping;
@@ -38,6 +40,8 @@ export function FieldMappingBuilder({
   mapping,
   exampleValues = {},
   onChange,
+  syncToAll = true,
+  onSyncChange,
 }: FieldMappingBuilderProps) {
   // Which slot/index is being dragged to (for drop highlight)
   const [dragOver, setDragOver] = useState<{ slot: SlotKey; index: number } | null>(null);
@@ -78,6 +82,22 @@ export function FieldMappingBuilder({
   function removeChip(chipId: string, fromSlot: SlotKey) {
     const next = { ...mapping, [fromSlot]: mapping[fromSlot].filter((id) => id !== chipId) };
     onChange(next);
+  }
+
+  function moveChipUp(chipId: string, slot: SlotKey) {
+    const chips = [...mapping[slot]];
+    const idx = chips.indexOf(chipId);
+    if (idx <= 0) return;
+    [chips[idx - 1], chips[idx]] = [chips[idx], chips[idx - 1]];
+    onChange({ ...mapping, [slot]: chips });
+  }
+
+  function moveChipDown(chipId: string, slot: SlotKey) {
+    const chips = [...mapping[slot]];
+    const idx = chips.indexOf(chipId);
+    if (idx < 0 || idx >= chips.length - 1) return;
+    [chips[idx], chips[idx + 1]] = [chips[idx + 1], chips[idx]];
+    onChange({ ...mapping, [slot]: chips });
   }
 
   // ── HTML5 DnD (desktop) ────────────────────────────────────────────────────
@@ -133,6 +153,21 @@ export function FieldMappingBuilder({
 
   return (
     <div className="space-y-4">
+      {/* Sync checkbox */}
+      {onSyncChange && (
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={syncToAll}
+            onChange={(e) => onSyncChange(e.target.checked)}
+            className="rounded text-blue-600 focus:ring-blue-500"
+          />
+          <span className="text-xs text-gray-600 dark:text-gray-400">
+            Apply mapping changes to all events
+          </span>
+        </label>
+      )}
+
       {/* Pool */}
       <div>
         <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">
@@ -178,6 +213,8 @@ export function FieldMappingBuilder({
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}
             onRemove={removeChip}
+            onMoveUp={moveChipUp}
+            onMoveDown={moveChipDown}
           />
         </div>
       ))}
@@ -194,9 +231,24 @@ interface ChipProps {
   onDragStart: (e: DragEvent) => void;
   onDragEnd: (e: DragEvent) => void;
   onRemove?: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  isFirst?: boolean;
+  isLast?: boolean;
 }
 
-function Chip({ chipId, label, fromSlot, onDragStart, onDragEnd, onRemove }: ChipProps) {
+function Chip({
+  chipId,
+  label,
+  fromSlot,
+  onDragStart,
+  onDragEnd,
+  onRemove,
+  onMoveUp,
+  onMoveDown,
+  isFirst,
+  isLast,
+}: ChipProps) {
   return (
     <div
       draggable
@@ -211,6 +263,26 @@ function Chip({ chipId, label, fromSlot, onDragStart, onDragEnd, onRemove }: Chi
     >
       <GripIcon />
       {label}
+      {fromSlot !== "pool" && onMoveUp && (
+        <button
+          onClick={onMoveUp}
+          disabled={isFirst}
+          aria-label={`Move ${label} up in ${SLOT_LABELS[fromSlot as SlotKey]}`}
+          className="ml-0.5 text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-200 disabled:opacity-30 disabled:cursor-default leading-none"
+        >
+          ↑
+        </button>
+      )}
+      {fromSlot !== "pool" && onMoveDown && (
+        <button
+          onClick={onMoveDown}
+          disabled={isLast}
+          aria-label={`Move ${label} down in ${SLOT_LABELS[fromSlot as SlotKey]}`}
+          className="text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-200 disabled:opacity-30 disabled:cursor-default leading-none"
+        >
+          ↓
+        </button>
+      )}
       {onRemove && fromSlot !== "pool" && (
         <button
           onClick={onRemove}
@@ -234,6 +306,8 @@ interface DropZoneProps {
   onDragStart: (chipId: string, fromSlot: SlotKey | "pool") => (e: DragEvent) => void;
   onDragEnd: (e: DragEvent) => void;
   onRemove: (chipId: string, fromSlot: SlotKey) => void;
+  onMoveUp: (chipId: string, slot: SlotKey) => void;
+  onMoveDown: (chipId: string, slot: SlotKey) => void;
 }
 
 function DropZone({
@@ -246,6 +320,8 @@ function DropZone({
   onDragStart,
   onDragEnd,
   onRemove,
+  onMoveUp,
+  onMoveDown,
 }: DropZoneProps) {
   const isActive = dragOver?.slot === slot;
 
@@ -274,6 +350,10 @@ function DropZone({
             onDragStart={onDragStart(chipId, slot)}
             onDragEnd={onDragEnd}
             onRemove={() => onRemove(chipId, slot)}
+            onMoveUp={() => onMoveUp(chipId, slot)}
+            onMoveDown={() => onMoveDown(chipId, slot)}
+            isFirst={idx === 0}
+            isLast={idx === chips.length - 1}
           />
         </div>
       ))}

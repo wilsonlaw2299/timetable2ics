@@ -48,17 +48,17 @@ export function buildIcsFromExportState(state: ExportState): {
     const title =
       event.titleOverride !== null
         ? event.titleOverride
-        : buildField(event, fieldMapping.title, fieldMapping);
+        : event.generatedTitle;
 
     const location =
       event.locationOverride !== null
         ? event.locationOverride
-        : buildField(event, fieldMapping.location, fieldMapping);
+        : event.generatedLocation;
 
     const description =
       event.descriptionOverride !== null
         ? event.descriptionOverride
-        : buildField(event, fieldMapping.description, fieldMapping);
+        : event.generatedDescription;
 
     const occurrences = computeOccurrences({
       rule,

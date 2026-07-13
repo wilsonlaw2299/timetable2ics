@@ -90,7 +90,27 @@ export interface ExportEvent {
   weekday: string; // e.g. "Monday"
   colorId: string;
 
-  /** Overridable display fields */
+  /**
+   * Data URL of the exact crop sent to Tesseract, carried over from ClassRecord.
+   * Used to display the OCR comparison panel in EventEditor.
+   */
+  ocrCropDataUrl?: string;
+  /** Raw OCR text from Tesseract, carried over from ClassRecord. */
+  rawOcrText?: string;
+
+  /**
+   * Generated values from current FieldMapping.
+   * Updated whenever the mapping changes (with sync enabled).
+   * These are what the preview and ICS export read by default.
+   */
+  generatedTitle: string;
+  generatedLocation: string;
+  generatedDescription: string;
+
+  /**
+   * Manual overrides — set when the user explicitly edits a field in the
+   * Event Editor.  null = "use generated value".
+   */
   titleOverride: string | null;
   locationOverride: string | null;
   descriptionOverride: string | null;
@@ -117,6 +137,8 @@ export interface AcademicTerm {
 export interface ExportState {
   events: ExportEvent[];
   fieldMapping: FieldMapping;
+  /** When true, mapping changes regenerate generated* fields on all events */
+  syncFieldMappingToAllEvents: boolean;
   globalRecurrence: RecurrenceRule;
   term: AcademicTerm;
   holidays: Holiday[];

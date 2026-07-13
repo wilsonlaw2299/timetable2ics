@@ -199,6 +199,8 @@ export interface ClassRecord {
   endTime: EditableFieldState;
   venue: EditableFieldState;
   lastProcessedRevision: number;
+  /** Data URL of the exact crop sent to Tesseract. Populated after first successful OCR. */
+  ocrCropDataUrl?: string;
   /** Parser diagnostics — only populated after OCR; optional for dev tooling */
   ocrDiagnostics?: import("@/src/lib/ocr/parseOcrResult").ParsedClassInformation;
 }

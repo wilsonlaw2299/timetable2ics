@@ -7,6 +7,7 @@
 import { useState } from "react";
 import type { AcademicTerm, Holiday, HolidayAction, RecurrenceRule } from "@/src/types/export";
 import { RecurrenceEditor } from "./RecurrenceEditor";
+import { formatDateForDisplay } from "@/src/lib/calendar/dateFormat";
 
 interface TermControlsProps {
   term: AcademicTerm;
@@ -53,6 +54,11 @@ export function TermControls({
               onChange={(e) => onTermChange({ ...term, startDate: e.target.value })}
               className={inputClass}
             />
+            {term.startDate && (
+              <span className="text-xs text-gray-400 dark:text-gray-500 mt-0.5 block">
+                {formatDateForDisplay(term.startDate)}
+              </span>
+            )}
           </div>
           <div>
             <label className={labelClass}>Term End</label>
@@ -62,6 +68,11 @@ export function TermControls({
               onChange={(e) => onTermChange({ ...term, endDate: e.target.value })}
               className={inputClass}
             />
+            {term.endDate && (
+              <span className="text-xs text-gray-400 dark:text-gray-500 mt-0.5 block">
+                {formatDateForDisplay(term.endDate)}
+              </span>
+            )}
           </div>
         </div>
       </section>
@@ -173,6 +184,11 @@ function HolidayManager({ holidays, onUpdate, onAdd, onRemove }: HolidayManagerP
             onChange={(e) => onUpdate(h.id, { date: e.target.value })}
             className="text-xs border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 w-32 shrink-0"
           />
+          {h.date && (
+            <span className="text-xs text-gray-400 dark:text-gray-500 shrink-0 font-mono">
+              {formatDateForDisplay(h.date)}
+            </span>
+          )}
           <input
             type="text"
             value={h.name}

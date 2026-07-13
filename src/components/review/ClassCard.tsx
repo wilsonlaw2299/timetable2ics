@@ -100,6 +100,14 @@ export function ClassCard({
             Assign a weekday before exporting this class.
           </div>
         )}
+        {record.ocrText && (
+          <details className="text-xs text-gray-400 dark:text-gray-500">
+            <summary className="cursor-pointer select-none">Raw OCR text</summary>
+            <pre className="mt-1 whitespace-pre-wrap break-words bg-gray-50 dark:bg-gray-800 rounded p-2 text-xs">
+              {record.ocrText}
+            </pre>
+          </details>
+        )}
         {record.ocrStatus === "processing" && (
           <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             <svg aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24">
@@ -170,15 +178,6 @@ export function ClassCard({
             className="sm:col-span-2"
           />
         </div>
-
-        {record.ocrText && (
-          <details className="text-xs text-gray-400 dark:text-gray-500 mt-1">
-            <summary className="cursor-pointer select-none">Raw OCR text</summary>
-            <pre className="mt-1 whitespace-pre-wrap break-words bg-gray-50 dark:bg-gray-800 rounded p-2 text-xs">
-              {record.ocrText}
-            </pre>
-          </details>
-        )}
 
         {record.ocrDiagnostics && (
           <OcrDiagnosticsPanel diagnostics={record.ocrDiagnostics} />

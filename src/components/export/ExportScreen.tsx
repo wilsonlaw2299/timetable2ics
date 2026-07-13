@@ -11,8 +11,8 @@
  * Mobile: Term & Holidays → Weekly Preview → bottom sheet (Event/Field Mapping).
  */
 
-import { useState, useMemo } from "react";
-import type { ClassRecord, WeekdayColumnMapping } from "@/src/types";
+import { useState, useMemo, useCallback } from "react";
+import type { ExportState } from "@/src/types/export";
 import { useExportState } from "@/src/hooks/useExportState";
 import { ScheduleView } from "./ScheduleView";
 import { EventEditor } from "./EventEditor";
@@ -23,24 +23,35 @@ import type { AcademicTerm, RecurrenceRule, Holiday, HolidayAction } from "@/src
 
 type EditorTab = "event" | "mapping";
 
-interface ExportScreenProps {
-  classRecords: ClassRecord[];
-  mappingByColumn: Map<number, WeekdayColumnMapping>;
+export interface ExportScreenProps {
+  exportState: ExportState;
+  onExportStateChange: (s: ExportState) => void;
   onBack: () => void;
 }
 
 export function ExportScreen({
-  classRecords,
-  mappingByColumn,
+  exportState,
+  onExportStateChange,
   onBack,
 }: ExportScreenProps) {
-  const exportState = useExportState(classRecords, mappingByColumn);
-  const { state, updateEvent, setFieldMapping, setGlobalRecurrence, setTerm,
-    setHolidays, addHoliday, updateHoliday, removeHoliday, reloadHolidaysForTerm,
-    setHolidayAction, getOccurrencesForEvent } = exportState;
+  const {
+    state,
+    updateEvent,
+    setFieldMapping,
+    setSyncFieldMapping,
+    regenerateEventFromMapping,
+    setGlobalRecurrence,
+    setTerm,
+    addHoliday,
+    updateHoliday,
+    removeHoliday,
+    reloadHolidaysForTerm,
+    setHolidayAction,
+    getOccurrencesForEvent,
+  } = useExportState(exportState, onExportStateChange);
 
   const [selectedEventId, setSelectedEventId] = useState<string | null>(
-    classRecords[0]?.id ?? null
+    exportState.events[0]?.id ?? null
   );
   const [editorTab, setEditorTab] = useState<EditorTab>("event");
   const [bottomSheetOpen, setBottomSheetOpen] = useState(false);
@@ -54,6 +65,19 @@ export function ExportScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [selectedEventId, state]
   );
+
+  // Example values for the field mapping preview — from first event's generated fields
+  const exampleValues = useMemo(() => {
+    const first = state.events[0];
+    if (!first) return {};
+    return {
+      courseCode: first.courseCode,
+      courseTitle: first.courseTitle,
+      classType: first.classType,
+      venue: first.venue,
+      time: `${first.startTime}–${first.endTime}`,
+    };
+  }, [state.events]);
 
   function handleSelectEvent(id: string) {
     setSelectedEventId(id);
@@ -73,19 +97,6 @@ export function ExportScreen({
     setExportSuccess(true);
     setTimeout(() => setExportSuccess(false), 3000);
   }
-
-  // Example values for the field mapping preview
-  const exampleValues = useMemo(() => {
-    const first = classRecords[0];
-    if (!first) return {};
-    return {
-      courseCode: first.courseCode.value,
-      courseTitle: first.courseTitle.value,
-      classType: first.classType.value,
-      venue: first.venue.value,
-      time: `${first.startTime.value}–${first.endTime.value}`,
-    };
-  }, [classRecords]);
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -166,7 +177,9 @@ export function ExportScreen({
                 key={selectedEvent.id}
                 event={selectedEvent}
                 occurrences={occurrences}
+                fieldMapping={state.fieldMapping}
                 onUpdate={(patch) => updateEvent(selectedEvent.id, patch)}
+                onRegenerate={() => regenerateEventFromMapping(selectedEvent.id)}
                 onClose={() => setSelectedEventId(null)}
                 globalRecurrence={state.globalRecurrence}
               />
@@ -180,7 +193,9 @@ export function ExportScreen({
                 <FieldMappingBuilder
                   mapping={state.fieldMapping}
                   exampleValues={exampleValues}
-                  onChange={setFieldMapping}
+                  onChange={(fm) => setFieldMapping(fm, selectedEventId)}
+                  syncToAll={state.syncFieldMappingToAllEvents}
+                  onSyncChange={setSyncFieldMapping}
                 />
               </div>
             )}
@@ -206,7 +221,9 @@ export function ExportScreen({
                   key={selectedEvent.id}
                   event={selectedEvent}
                   occurrences={occurrences}
+                  fieldMapping={state.fieldMapping}
                   onUpdate={(patch) => updateEvent(selectedEvent.id, patch)}
+                  onRegenerate={() => regenerateEventFromMapping(selectedEvent.id)}
                   onClose={() => setBottomSheetOpen(false)}
                   globalRecurrence={state.globalRecurrence}
                 />
@@ -218,7 +235,9 @@ export function ExportScreen({
                   <FieldMappingBuilder
                     mapping={state.fieldMapping}
                     exampleValues={exampleValues}
-                    onChange={setFieldMapping}
+                    onChange={(fm) => setFieldMapping(fm, selectedEventId)}
+                    syncToAll={state.syncFieldMappingToAllEvents}
+                    onSyncChange={setSyncFieldMapping}
                   />
                 </div>
               )}

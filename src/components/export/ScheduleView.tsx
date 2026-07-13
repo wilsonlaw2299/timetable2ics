@@ -49,14 +49,14 @@ function buildFieldValue(event: ExportEvent, chipIds: string[]): string {
   return chipIds.map((id) => map[id] ?? "").filter(Boolean).join(" ");
 }
 
-export function buildEventTitle(event: ExportEvent, mapping: FieldMapping): string {
+export function buildEventTitle(event: ExportEvent, _mapping?: FieldMapping): string {
   if (event.titleOverride !== null) return event.titleOverride;
-  return buildFieldValue(event, mapping.title) || "(No Title)";
+  return event.generatedTitle || "(No Title)";
 }
 
-function buildEventLocation(event: ExportEvent, mapping: FieldMapping): string {
+function buildEventLocation(event: ExportEvent, _mapping?: FieldMapping): string {
   if (event.locationOverride !== null) return event.locationOverride;
-  return buildFieldValue(event, mapping.location);
+  return event.generatedLocation;
 }
 
 export function ScheduleView({

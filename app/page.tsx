@@ -92,6 +92,23 @@ export default function Home() {
       setExportMappings(mappings);
       if (recordsChanged || exportState === null) {
         setExportState(createInitialExportState(records, mappings));
+      } else {
+        // Preserve existing export state but refresh OCR crop/text from the
+        // latest ClassRecords without overwriting any manual edits.
+        setExportState((prev) => {
+          if (!prev) return prev;
+          const recordMap = new Map(records.map((r) => [r.id, r]));
+          const events = prev.events.map((e) => {
+            const r = recordMap.get(e.id);
+            if (!r) return e;
+            return {
+              ...e,
+              ocrCropDataUrl: r.ocrCropDataUrl ?? e.ocrCropDataUrl,
+              rawOcrText: r.ocrText || e.rawOcrText,
+            };
+          });
+          return { ...prev, events };
+        });
       }
       setStep("export");
     },

@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import type { RecurrenceRule, RecurrenceType } from "@/src/types/export";
+import { formatDateForDisplay } from "@/src/lib/calendar/dateFormat";
 
 const TYPE_OPTIONS: { value: RecurrenceType; label: string }[] = [
   { value: "none", label: "Do not repeat" },
@@ -230,11 +231,11 @@ function DateListEditor({
 function DatePill({ date, onRemove }: { date: string; onRemove: () => void }) {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-700 text-xs font-mono text-gray-700 dark:text-gray-300">
-      {date}
+      {formatDateForDisplay(date)}
       <button
         onClick={onRemove}
         className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 leading-none ml-0.5"
-        aria-label={`Remove ${date}`}
+        aria-label={`Remove ${formatDateForDisplay(date)}`}
       >
         ×
       </button>

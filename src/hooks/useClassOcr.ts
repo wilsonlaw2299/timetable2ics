@@ -107,8 +107,10 @@ export function useClassOcr(
 
           // Enqueue
           let canvas: HTMLCanvasElement;
+          let cropDataUrl: string | undefined;
           try {
             canvas = cropClassGroupFromElement(imgEl, group, imageWidth, imageHeight);
+            cropDataUrl = canvas.toDataURL("image/png");
           } catch {
             return { ...record, ocrStatus: "error" as const, ocrError: "Crop failed" };
           }
@@ -128,6 +130,7 @@ export function useClassOcr(
                     ...r,
                     ocrStatus: "complete" as const,
                     ocrText: text,
+                    ocrCropDataUrl: cropDataUrl,
                     lastProcessedRevision: revision,
                     ocrDiagnostics: parsed._diagnostics,
                     courseCode: r.courseCode.dirty ? r.courseCode : parsed.courseCode,

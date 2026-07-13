@@ -2,14 +2,18 @@
 
 /**
  * EventEditor — side panel (desktop) / bottom sheet (mobile) for editing a single ExportEvent.
- * Supports editing all fields plus per-event recurrence override.
+ *
+ * Fix 3: When a field has no manual override (titleOverride/locationOverride/descriptionOverride
+ * is null), the input shows the GENERATED value derived from the field mapping — not a placeholder.
+ * Setting a field to an empty string also clears the override (reverts to generated).
  */
 
 import { useState, useEffect } from "react";
-import type { ExportEvent, RecurrenceRule, ReminderMinutes } from "@/src/types/export";
+import type { ExportEvent, FieldMapping, RecurrenceRule, ReminderMinutes } from "@/src/types/export";
 import { DEFAULT_RECURRENCE_RULE } from "@/src/types/export";
 import { CLASS_COLORS } from "@/src/lib/timetable/classColors";
 import { RecurrenceEditor } from "./RecurrenceEditor";
+import { formatDateForDisplay } from "@/src/lib/calendar/dateFormat";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -24,10 +28,12 @@ const REMINDER_OPTIONS: { value: ReminderMinutes; label: string }[] = [
   { value: 1440, label: "1 day before" },
 ];
 
-interface EventEditorProps {
+export interface EventEditorProps {
   event: ExportEvent;
   occurrences: string[];
+  fieldMapping: FieldMapping;
   onUpdate: (patch: Partial<ExportEvent>) => void;
+  onRegenerate: () => void;
   onClose: () => void;
   globalRecurrence: RecurrenceRule;
 }
@@ -35,17 +41,19 @@ interface EventEditorProps {
 export function EventEditor({
   event,
   occurrences,
+  fieldMapping,
   onUpdate,
+  onRegenerate,
   onClose,
   globalRecurrence,
 }: EventEditorProps) {
-  // Local draft for immediate editing
+  // Local draft mirrors the event so UI is snappy
   const [draft, setDraft] = useState<ExportEvent>(event);
 
-  // Sync when selected event changes
+  // Sync draft when selected event changes (or when generated fields change due to mapping sync)
   useEffect(() => {
     setDraft(event);
-  }, [event.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [event]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function patch(p: Partial<ExportEvent>) {
     setDraft((d) => ({ ...d, ...p }));
@@ -55,69 +63,93 @@ export function EventEditor({
   const localRule: RecurrenceRule =
     draft.recurrenceOverride ?? { ...DEFAULT_RECURRENCE_RULE, ...globalRecurrence };
 
+  // Resolved display values: manual override → generated → ""
+  const titleValue = draft.titleOverride ?? draft.generatedTitle;
+  const locationValue = draft.locationOverride ?? draft.generatedLocation;
+  const descriptionValue = draft.descriptionOverride ?? draft.generatedDescription;
+
   return (
     <div className="flex flex-col h-full bg-white dark:bg-gray-900 overflow-y-auto">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
         <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Edit Event</h2>
-        <button
-          onClick={onClose}
-          aria-label="Close editor"
-          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-          </svg>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onRegenerate}
+            title="Regenerate all fields from current field mapping"
+            className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+          >
+            ↺ Regen
+          </button>
+          <button
+            onClick={onClose}
+            aria-label="Close editor"
+            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
-        {/* Source data summary */}
-        <div className="rounded-md bg-gray-50 dark:bg-gray-800 p-3 text-xs text-gray-500 dark:text-gray-400 space-y-0.5">
-          <p><span className="font-medium">Code:</span> {event.courseCode}</p>
-          <p><span className="font-medium">Title:</span> {event.courseTitle}</p>
-          <p><span className="font-medium">Type:</span> {event.classType}</p>
-          <p><span className="font-medium">Weekday:</span> {event.weekday}</p>
-        </div>
+        {/* OCR comparison panel */}
+        {(event.ocrCropDataUrl || event.rawOcrText) && (
+          <div className="flex flex-col sm:flex-row gap-3 rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden">
+            {event.ocrCropDataUrl && (
+              <div className="sm:w-1/2 bg-gray-100 dark:bg-gray-800 flex items-center justify-center p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={event.ocrCropDataUrl}
+                  alt="OCR class crop"
+                  className="max-w-full max-h-48 object-contain"
+                />
+              </div>
+            )}
+            <div
+              className={[
+                "sm:w-1/2 p-2 bg-gray-50 dark:bg-gray-800/50 overflow-auto",
+                !event.ocrCropDataUrl ? "sm:w-full" : "",
+              ].join(" ")}
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-1">
+                Raw OCR text
+              </p>
+              <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words leading-relaxed">
+                {event.rawOcrText ?? "—"}
+              </pre>
+            </div>
+          </div>
+        )}
 
-        {/* Title override */}
-        <Field label="Title">
-          <input
-            type="text"
-            value={draft.titleOverride ?? ""}
-            placeholder={`${event.courseTitle || event.courseCode || "(auto)"}`}
-            onChange={(e) =>
-              patch({ titleOverride: e.target.value === "" ? null : e.target.value })
-            }
-            className={inputClass}
-          />
-        </Field>
+        {/* Title */}
+        <OverrideField
+          label="Title"
+          value={titleValue}
+          isOverridden={draft.titleOverride !== null}
+          onClear={() => patch({ titleOverride: null })}
+          onChange={(v) => patch({ titleOverride: v === "" ? null : v })}
+        />
 
-        {/* Location override */}
-        <Field label="Location">
-          <input
-            type="text"
-            value={draft.locationOverride ?? ""}
-            placeholder={event.venue || "(auto)"}
-            onChange={(e) =>
-              patch({ locationOverride: e.target.value === "" ? null : e.target.value })
-            }
-            className={inputClass}
-          />
-        </Field>
+        {/* Location */}
+        <OverrideField
+          label="Location"
+          value={locationValue}
+          isOverridden={draft.locationOverride !== null}
+          onClear={() => patch({ locationOverride: null })}
+          onChange={(v) => patch({ locationOverride: v === "" ? null : v })}
+        />
 
-        {/* Description override */}
-        <Field label="Description">
-          <textarea
-            rows={3}
-            value={draft.descriptionOverride ?? ""}
-            placeholder="(auto from field mapping)"
-            onChange={(e) =>
-              patch({ descriptionOverride: e.target.value === "" ? null : e.target.value })
-            }
-            className={`${inputClass} resize-none`}
-          />
-        </Field>
+        {/* Description */}
+        <OverrideField
+          label="Description"
+          value={descriptionValue}
+          isOverridden={draft.descriptionOverride !== null}
+          onClear={() => patch({ descriptionOverride: null })}
+          onChange={(v) => patch({ descriptionOverride: v === "" ? null : v })}
+          multiline
+        />
 
         {/* Time */}
         <div className="grid grid-cols-2 gap-3">
@@ -229,6 +261,62 @@ export function EventEditor({
   );
 }
 
+// ─── OverrideField ────────────────────────────────────────────────────────────
+
+/**
+ * A text input/textarea that shows the generated value but marks
+ * "manually overridden" state with a subtle indicator and a reset button.
+ */
+function OverrideField({
+  label,
+  value,
+  isOverridden,
+  onChange,
+  onClear,
+  multiline = false,
+}: {
+  label: string;
+  value: string;
+  isOverridden: boolean;
+  onChange: (v: string) => void;
+  onClear: () => void;
+  multiline?: boolean;
+}) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+          {label}
+        </label>
+        {isOverridden && (
+          <button
+            onClick={onClear}
+            className="text-xs text-orange-500 dark:text-orange-400 hover:underline"
+            title="Reset to field mapping value"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      {multiline ? (
+        <textarea
+          rows={3}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${inputClass} resize-none ${isOverridden ? "border-orange-400 dark:border-orange-500" : ""}`}
+        />
+      ) : (
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${inputClass} ${isOverridden ? "border-orange-400 dark:border-orange-500" : ""}`}
+        />
+      )}
+    </div>
+  );
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const inputClass =
@@ -266,7 +354,7 @@ function OccurrencePreview({ occurrences }: { occurrences: string[] }) {
         <div className="space-y-1">
           {shown.map((d) => (
             <p key={d} className="text-xs text-gray-600 dark:text-gray-400 font-mono">
-              {d}
+              {formatDateForDisplay(d)}
             </p>
           ))}
           {occurrences.length > 5 && (

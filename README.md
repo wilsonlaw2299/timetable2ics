@@ -10,14 +10,14 @@ Convert a university timetable screenshot into a `.ics` calendar file — entire
 | 2 | Grid Detection (OpenCV.js) | ✅ |
 | 3 | Review Screen (paint cells, OCR, edit) | ✅ |
 | 3a | Deterministic OCR Parser (pipeline rewrite) | ✅ |
-| 4 | ICS Export | 🔜 |
+| 4 | ICS Export Builder | ✅ |
 
 ## How it works
 
 1. **Upload** — drag or browse a timetable screenshot (PNG/JPG, up to 20 MB).
 2. **Detection** — OpenCV.js morphologically detects horizontal and vertical grid lines. A diagnostics panel shows intermediate masks.
 3. **Review** — paint cells with colour-coded class labels. Tesseract.js OCR runs automatically (500 ms debounce) to prefill course code, title, type, times, and venue. All fields are manually editable.
-4. **Export** *(coming soon)* — generate an `.ics` file from the reviewed class records.
+4. **Export** — configure field mapping (drag-and-drop chips → title / location / description), set academic term dates, manage public holidays, tune per-event recurrence, then download a `.ics` file.
 
 ## Architecture
 
@@ -45,7 +45,20 @@ Key correctness properties:
 - Course title remains empty when no separate title line is present
 - User-edited fields are never overwritten on OCR re-parse
 
-All parser functions are pure and unit-tested (`tests/parser.test.ts`, 82 tests).
+All parser functions are pure and unit-tested (`tests/parser.test.ts`, 162 tests).
+
+### Export Builder
+
+The export pipeline lives in `src/lib/calendar/` and `src/components/export/`:
+
+- **`FieldMappingBuilder`** — HTML5 drag-and-drop chip builder; assigns course fields (courseCode / courseTitle / classType / venue / time) to ICS title / location / description slots; chips are reorderable with ↑/↓ buttons; a sync checkbox propagates mapping changes to all events at once
+- **`ScheduleView`** — Google Calendar Schedule List style; groups events by weekday; click to select
+- **`EventEditor`** — per-event overrides for title, location, description, times, color, reminder, and recurrence; shows a ↺ Regen button to re-derive fields from the current mapping
+- **`RecurrenceEditor`** — weekly / biweekly / triweekly / monthly / custom N-week / do-not-repeat; specific-date picker; excluded + additional date lists
+- **`TermControls`** — academic term dates, global recurrence, HK public holiday manager
+- **`icsExport`** — builds a valid `.ics` string via the `ics` package; respects all overrides, recurrence rules, holiday exclusions, and reminders
+
+All dates display as `YYYY/MM/DD` (locale-independent). Export state is preserved when navigating back to the Review screen and returning.
 
 ## Development
 
