@@ -4,12 +4,16 @@ import { useState } from "react";
 import { UploadScreen } from "@/src/components/UploadScreen";
 import { DetectionScreen } from "@/src/components/DetectionScreen";
 import { ReviewScreen } from "@/src/components/review/ReviewScreen";
+import { ExportScreen } from "@/src/components/export/ExportScreen";
 import type { AppStep, GridDetectionResult, UploadedImage } from "@/src/types";
+import type { ClassRecord, WeekdayColumnMapping } from "@/src/types";
 
 export default function Home() {
   const [step, setStep] = useState<AppStep>("upload");
   const [uploadedImage, setUploadedImage] = useState<UploadedImage | null>(null);
   const [detectionResult, setDetectionResult] = useState<GridDetectionResult | null>(null);
+  const [exportRecords, setExportRecords] = useState<ClassRecord[]>([]);
+  const [exportMappings, setExportMappings] = useState<Map<number, WeekdayColumnMapping>>(new Map());
 
   function handleImageReady(image: UploadedImage) {
     setUploadedImage(image);
@@ -91,26 +95,39 @@ export default function Home() {
         </ol>
       </nav>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-12">
-        {step === "upload" && <UploadScreen onImageReady={handleImageReady} />}
-        {step === "detection" && uploadedImage && (
-          <DetectionScreen
-            image={uploadedImage}
-            onBack={() => setStep("upload")}
-            onContinue={(result) => { setDetectionResult(result); setStep("review"); }}
+      {/* Export step: full-width, fills remaining viewport height */}
+      {step === "export" ? (
+        <div className="flex-1 flex flex-col min-h-0">
+          <ExportScreen
+            classRecords={exportRecords}
+            mappingByColumn={exportMappings}
+            onBack={() => setStep("review")}
           />
-        )}
-        {step === "review" && uploadedImage && detectionResult && (
-          <ReviewScreen
-            image={uploadedImage}
-            detectionResult={detectionResult}
-            onBack={() => setStep("detection")}
-          />
-        )}
-        {step === "export" && (
-          <p className="text-gray-500 dark:text-gray-400">Coming soon.</p>
-        )}
-      </main>
+        </div>
+      ) : (
+        <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-12">
+          {step === "upload" && <UploadScreen onImageReady={handleImageReady} />}
+          {step === "detection" && uploadedImage && (
+            <DetectionScreen
+              image={uploadedImage}
+              onBack={() => setStep("upload")}
+              onContinue={(result) => { setDetectionResult(result); setStep("review"); }}
+            />
+          )}
+          {step === "review" && uploadedImage && detectionResult && (
+            <ReviewScreen
+              image={uploadedImage}
+              detectionResult={detectionResult}
+              onBack={() => setStep("detection")}
+              onContinue={(records, mappings) => {
+                setExportRecords(records);
+                setExportMappings(mappings);
+                setStep("export");
+              }}
+            />
+          )}
+        </main>
+      )}
 
       <footer className="w-full border-t border-gray-200 dark:border-gray-800 py-4">
         <p className="text-center text-xs text-gray-400 dark:text-gray-600">

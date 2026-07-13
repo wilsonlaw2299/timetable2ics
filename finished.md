@@ -4,6 +4,48 @@
 
 ---
 
+### 2026-07-13 — Phase 3: Export Builder
+
+Task: Build a complete Google Calendar Schedule-style export builder.
+
+**New files:**
+- `src/types/export.ts` — all export-builder types: `ExportEvent`, `ExportState`, `FieldMapping`, `RecurrenceRule`, `Holiday`, `HolidayAction`, `AcademicTerm`, `ReminderMinutes`
+- `src/lib/calendar/hkHolidays.ts` — static HK public holidays for 2025–2027 with range-based lookup
+- `src/lib/calendar/recurrence.ts` — recurrence engine: `computeOccurrences`, date helpers, weekday index mapping
+- `src/lib/calendar/icsExport.ts` — ICS builder using `ics` package; respects field mapping, recurrence, holidays, exclusions, additions; `downloadIcs` helper
+- `src/hooks/useExportState.ts` — central state hook converting `ClassRecord[]` → `ExportEvent[]`; manages term dates, holidays, global/per-event recurrence, field mapping
+- `src/components/export/FieldMappingBuilder.tsx` — HTML5 DnD + pointer-event drag-and-drop chip builder for mapping course fields to ICS title/location/description slots
+- `src/components/export/ScheduleView.tsx` — Google Calendar Schedule List view; groups by week→day; event chips with color stripe; click-to-select
+- `src/components/export/RecurrenceEditor.tsx` — recurrence rule editor (do-not-repeat / weekly / biweekly / triweekly / monthly / custom); specific-date picker; excluded + additional date lists
+- `src/components/export/EventEditor.tsx` — side-panel event editor: title, location, description, start/end time, weekday, color, reminder, per-event recurrence override with occurrence preview
+- `src/components/export/TermControls.tsx` — academic term date controls, global recurrence, holiday manager (add/edit/delete/toggle, reload HK holidays, holiday action selector)
+- `src/components/export/ExportScreen.tsx` — main export page; desktop: schedule left + editor right with 3 tabs (Event / Term & Holidays / Field Mapping); mobile: schedule full-width + bottom sheet; Export .ics button
+
+**Modified files:**
+- `src/components/review/ReviewScreen.tsx` — added `onContinue(records, mappingByColumn)` prop + "Continue to Export →" button
+- `app/page.tsx` — wired `ExportScreen` into the `export` step with `exportRecords` + `exportMappings` state
+
+**Features implemented:**
+- Schedule view groups events chronologically by week, event colors match review page
+- Click event → opens editor panel (desktop) or bottom sheet (mobile)
+- Field mapping: drag-and-drop chips (courseCode / courseTitle / classType / venue / time) into title / location / description slots; live preview
+- Mobile drag: `touchAction: none` on chip elements prevents page scroll during drag
+- Academic term start/end dates editable (auto-guesses current semester)
+- HK public holidays preloaded for term range, editable (add/edit/delete/toggle)
+- Holiday handling configurable: skip or move-next-week
+- Global recurrence rule applied to all events by default
+- Per-event recurrence override when "Follow Global Recurrence Rules" unchecked
+- Recurrence types: none / weekly / biweekly / triweekly / monthly / custom N-week interval
+- "Do not repeat" mode: unlimited specific date selection
+- Recurring mode: start/end date, excluded dates, additional dates
+- Occurrence preview shown in event editor
+- ICS export: all recurrence rules, exceptions, additional dates, holidays, field mapping, reminders
+
+Build: ✅ `npm run build` passes
+Tests: ✅ 162 tests pass (`npm test`)
+
+---
+
 ### 2026-07-12 — Checkpoint Merge Repair
 
 Task:

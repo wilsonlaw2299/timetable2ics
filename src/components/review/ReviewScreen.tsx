@@ -14,15 +14,16 @@ import {
   buildColumnBoundaries,
   detectWeekdayColumns,
 } from "@/src/lib/timetable/weekdayDetection";
-import type { ClassGroup, GridDetectionResult, UploadedImage, WeekdayColumnMapping } from "@/src/types";
+import type { ClassGroup, ClassRecord, GridDetectionResult, UploadedImage, WeekdayColumnMapping } from "@/src/types";
 
 interface ReviewScreenProps {
   image: UploadedImage;
   detectionResult: GridDetectionResult;
   onBack: () => void;
+  onContinue?: (records: ClassRecord[], mappingByColumn: Map<number, WeekdayColumnMapping>) => void;
 }
 
-export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenProps) {
+export function ReviewScreen({ image, detectionResult, onBack, onContinue }: ReviewScreenProps) {
   const [initialCells] = useState(() =>
     createGridCells(detectionResult.horizontalLines, detectionResult.finalVerticalLines)
   );
@@ -195,12 +196,22 @@ export function ReviewScreen({ image, detectionResult, onBack }: ReviewScreenPro
             Paint timetable cells to identify your classes. OCR runs automatically.
           </p>
         </div>
-        <button
-          onClick={onBack}
-          className="text-sm text-blue-600 dark:text-blue-400 underline underline-offset-2 self-start"
-        >
-          ← Back to detection
-        </button>
+        <div className="flex items-center gap-3 self-start">
+          <button
+            onClick={onBack}
+            className="text-sm text-blue-600 dark:text-blue-400 underline underline-offset-2"
+          >
+            ← Back to detection
+          </button>
+          {onContinue && (
+            <button
+              onClick={() => onContinue(records, weekdayMappingByColumn)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors"
+            >
+              Continue to Export →
+            </button>
+          )}
+        </div>
       </div>
 
       {/* No grid warning */}
