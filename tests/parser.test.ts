@@ -120,6 +120,71 @@ describe("matchTimeRange", () => {
   it("does not match course header", () => {
     expect(matchTimeRange("STAT 2003AEF - L01")).toBeNull();
   });
+
+  // ── Noise-tolerant matching ────────────────────────────────────────────────
+  // OCR grid-line artifacts (i, {, TT, :, H) must not prevent time extraction.
+
+  it("extracts time range when a single noise char precedes it", () => {
+    const r = matchTimeRange("i 09:00 - 10:50");
+    expect(r?.startTime).toBe("09:00");
+    expect(r?.endTime).toBe("10:50");
+  });
+
+  it("extracts time range when a single noise char follows it", () => {
+    const r = matchTimeRange("09:00 - 10:50 H");
+    expect(r?.startTime).toBe("09:00");
+    expect(r?.endTime).toBe("10:50");
+  });
+
+  it("extracts time range surrounded by noise chars", () => {
+    const r = matchTimeRange("{ 11:00 - 12:50 }");
+    expect(r?.startTime).toBe("11:00");
+    expect(r?.endTime).toBe("12:50");
+  });
+
+  it("extracts time range with TT prefix noise", () => {
+    const r = matchTimeRange("TT 09:30 - 11:20");
+    expect(r?.startTime).toBe("09:30");
+    expect(r?.endTime).toBe("11:20");
+  });
+
+  it("extracts time range with colon-only noise prefix", () => {
+    const r = matchTimeRange(": 14:00 - 15:50");
+    expect(r?.startTime).toBe("14:00");
+    expect(r?.endTime).toBe("15:50");
+  });
+
+  it("extracts time range with H prefix noise", () => {
+    const r = matchTimeRange("H 08:30 - 09:20");
+    expect(r?.startTime).toBe("08:30");
+    expect(r?.endTime).toBe("09:20");
+  });
+
+  it("extracts time range with AM/PM surrounded by noise", () => {
+    const r = matchTimeRange("i 9:30 AM - 11:15 AM H");
+    expect(r?.startTime).toBe("9:30 AM");
+    expect(r?.endTime).toBe("11:15 AM");
+  });
+
+  it("extracts time range with en-dash and surrounding noise", () => {
+    const r = matchTimeRange("{ 09:00\u201310:50 }");
+    expect(r?.startTime).toBe("09:00");
+    expect(r?.endTime).toBe("10:50");
+  });
+
+  it("returns the first time range when multiple appear on one line", () => {
+    // Pathological case — returns earliest match
+    const r = matchTimeRange("09:00 - 10:50 and 11:00 - 12:50");
+    expect(r?.startTime).toBe("09:00");
+    expect(r?.endTime).toBe("10:50");
+  });
+
+  it("still returns null when there is no time range at all", () => {
+    expect(matchTimeRange("CBBA9004-1A")).toBeNull();
+    expect(matchTimeRange("CPD-LG.17")).toBeNull();
+    expect(matchTimeRange("FT Lecture")).toBeNull();
+    expect(matchTimeRange("i { TT : H")).toBeNull();
+  });
 });
 
 describe("isShortVenueCode", () => {

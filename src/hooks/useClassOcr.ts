@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelOcrJob, enqueueOcrJob } from "@/src/lib/ocr/ocrManager";
-import { cropClassGroupFromElement } from "@/src/lib/ocr/cropClassGroup";
+import { buildOcrCrops } from "@/src/lib/ocr/cropClassGroup";
 import { parseOcrResult } from "@/src/lib/ocr/parseOcrResult";
 import type { ClassGroup, ClassRecord, EditableFieldState } from "@/src/types";
 
@@ -105,12 +105,13 @@ export function useClassOcr(
           if (record.lastProcessedRevision === group.revision) return record;
           if (record.ocrStatus === "processing") return record;
 
-          // Enqueue
-          let canvas: HTMLCanvasElement;
-          let cropDataUrl: string | undefined;
+          // Build OCR crops from the original image element.
+          // imgEl.src must point to image.objectUrl — the original upload.
+          // buildOcrCrops never reads annotated canvases, SVG overlays, or
+          // class-number labels.
+          let cropResult: ReturnType<typeof buildOcrCrops>;
           try {
-            canvas = cropClassGroupFromElement(imgEl, group, imageWidth, imageHeight);
-            cropDataUrl = canvas.toDataURL("image/png");
+            cropResult = buildOcrCrops(imgEl, group, imageWidth, imageHeight);
           } catch {
             return { ...record, ocrStatus: "error" as const, ocrError: "Crop failed" };
           }
@@ -118,19 +119,27 @@ export function useClassOcr(
           enqueueOcrJob({
             groupId: group.id,
             revision: group.revision,
-            canvas,
-            onResult(groupId, revision, text) {
+            variants: cropResult.variants,
+            onResult(groupId, revision, multiResult) {
               setRecords((rs) =>
                 rs.map((r) => {
                   if (r.groupId !== groupId) return r;
                   const currentGroup = classGroups.find((g) => g.id === groupId);
                   if (!currentGroup || currentGroup.revision !== revision) return r;
-                  const parsed = parseOcrResult(text);
+                  const parsed = parseOcrResult(multiResult.text);
+                  // Build variant data URL map for diagnostics
+                  const variantDataUrls: Partial<Record<"original" | "grayscale" | "threshold", string>> = {};
+                  for (const v of cropResult.variants) {
+                    variantDataUrls[v.name] = v.dataUrl;
+                  }
                   return {
                     ...r,
                     ocrStatus: "complete" as const,
-                    ocrText: text,
-                    ocrCropDataUrl: cropDataUrl,
+                    ocrText: multiResult.text,
+                    ocrCropDataUrl: cropResult.cleanDataUrl,
+                    ocrSelectedVariant: multiResult.selectedVariant,
+                    ocrVariantResults: multiResult.variantResults,
+                    ocrVariantDataUrls: variantDataUrls,
                     lastProcessedRevision: revision,
                     ocrDiagnostics: parsed._diagnostics,
                     courseCode: r.courseCode.dirty ? r.courseCode : parsed.courseCode,

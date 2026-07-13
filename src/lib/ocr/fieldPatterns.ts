@@ -132,9 +132,9 @@ export function isStudyModeOnly(text: string): boolean {
 // ─── Time Range ───────────────────────────────────────────────────────────────
 
 /**
- * Matches a time range on a line.
+ * Matches a time range anywhere within a line (no ^ / $ anchors).
  *
- * Supported formats:
+ * Supported formats (may appear with surrounding OCR noise):
  *   09:00 - 10:50
  *   9:00 - 10:50
  *   09:00–10:50          (en dash)
@@ -143,12 +143,15 @@ export function isStudyModeOnly(text: string): boolean {
  *   14:00 - 15:50
  *   2:00 PM - 3:50 PM
  *
+ * No ^ / $ anchors: noise characters produced by grid lines (e.g. "i",
+ * "{", "TT", "H") before or after the time tokens are ignored.
+ *
  * Capture groups:
  *   [1] start time (full token including optional AM/PM)
  *   [2] end time   (full token including optional AM/PM)
  */
 export const TIME_RANGE_PATTERN =
-  /^(\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?)\s*[-\u2013\u2014]\s*(\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?)$/;
+  /(\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?)\s*[-\u2013\u2014]\s*(\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?)/;
 
 export interface TimeRangeParts {
   startTime: string;
@@ -156,8 +159,13 @@ export interface TimeRangeParts {
 }
 
 /**
- * Attempts to parse a normalised line as a time range.
- * Returns null when the line does not match.
+ * Extracts the first time range found anywhere in `text`.
+ *
+ * Noise characters before or after the time tokens (grid-line artifacts
+ * such as "i", "{", "TT", "H") are ignored — the function returns only
+ * the clean start and end time tokens.
+ *
+ * Returns null when no time range is present.
  */
 export function matchTimeRange(text: string): TimeRangeParts | null {
   const m = TIME_RANGE_PATTERN.exec(text.trim());

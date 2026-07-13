@@ -199,10 +199,26 @@ export interface ClassRecord {
   endTime: EditableFieldState;
   venue: EditableFieldState;
   lastProcessedRevision: number;
-  /** Data URL of the exact crop sent to Tesseract. Populated after first successful OCR. */
+  /**
+   * Data URL of the clean upscaled original crop (no overlays) sent to
+   * Tesseract. Populated after first successful OCR.
+   */
   ocrCropDataUrl?: string;
   /** Parser diagnostics — only populated after OCR; optional for dev tooling */
   ocrDiagnostics?: import("@/src/lib/ocr/parseOcrResult").ParsedClassInformation;
+  /**
+   * Diagnostics for the multi-variant OCR run.
+   * Each entry contains the variant name, its raw OCR text, and field-evidence
+   * score.  The selected variant's name is stored in `ocrSelectedVariant`.
+   */
+  ocrVariantResults?: import("@/src/lib/ocr/ocrManager").OcrVariantResult[];
+  /** Which preprocessing variant produced the selected OCR text. */
+  ocrSelectedVariant?: import("@/src/lib/ocr/cropClassGroup").OcrCropVariant["name"];
+  /**
+   * Data URLs for each preprocessing variant crop, keyed by variant name.
+   * Used by the diagnostics panel.
+   */
+  ocrVariantDataUrls?: Partial<Record<import("@/src/lib/ocr/cropClassGroup").OcrCropVariant["name"], string>>;
 }
 
 export interface ReviewState {
